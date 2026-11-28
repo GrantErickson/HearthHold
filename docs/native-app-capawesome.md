@@ -15,6 +15,7 @@ the Capacitor project is the whole repository (no `baseDir`).
 | `capacitor.config.json` | App id `net.micapeak.HearthHold`, home-screen name `HearthHold`, web folder `dist`, full-screen splash and status bar settings |
 | `capawesome.config.json` | Capawesome app id `9e724d7a-cc10-4306-bd0b-f481e95f01c9`. What Capawesome runs: `npm ci`, then `npm run app:sync && npm run version:ci` |
 | `ios/`, `android/` | The native projects (committed). The bundled web game (`ios/App/App/public`, `android/app/src/main/assets/public`) is not committed; `cap sync` copies it in |
+| `ios/App/App/SceneDelegate.swift` | Tells the game when it is a TestFlight install, which turns on the insider tools (below) |
 | `src/native.ts` | In the app only: hides the status bar, keeps the screen on, pauses when the app goes to the background, Android back button (pause / resume, leave from the menu) |
 | `scripts/app-version.mjs` | Writes the version numbers into both projects (below) |
 | `resources/` | `keep.svg` (the drawing), `icon.png` 1024², `splash.png` and `splash-dark.png` 2732² |
@@ -48,14 +49,18 @@ Android project, and the version only lives in one place this way.
 
 ## Icons and splash
 
-Already generated into both projects. To change them, edit
-`resources/keep.svg`, render new PNGs over `resources/icon.png` (1024×1024, no
-transparency) and `resources/splash.png` / `splash-dark.png` (2732×2732, keep
-the artwork in the middle 1200 px), then:
+Already generated into both projects. The icon is `resources/keep.svg` (the
+keep at dusk, a beacon on the tower): keep anything that matters within about
+460 px of the centre, because Android's round mask cuts the corners. To change
+it, render new PNGs over `resources/icon.png` (1024×1024, no transparency) and
+`resources/splash.png` / `splash-dark.png` (2732×2732, keep the artwork in the
+middle 1200 px), then:
 
 ```sh
 npm run icons     # @capacitor/assets: every iOS and Android size, adaptive icons, splashes
 ```
+
+The splash images still show the earlier keep drawing.
 
 ## Signing files stay out of the repo
 
@@ -133,6 +138,26 @@ network access. It keeps its save on the device and collects nothing. The public
 <https://granterickson.github.io/HearthHold/privacy.html>. Category:
 Games / Strategy. It plays in portrait and landscape, with touch controls (drag
 anywhere to move, buttons for the abilities).
+
+## Insider tools: TestFlight and a secret unlock
+
+The main menu's *Skip ahead* panel starts a run at any wave. Players never see
+it. Testers get it two ways (`src/insider.ts`):
+
+- **TestFlight**: automatic. `GameViewController` in
+  `ios/App/App/SceneDelegate.swift` checks the install's App Store receipt.
+  TestFlight and Xcode installs have a `sandboxReceipt`; App Store installs
+  never do. For TestFlight it sets `window.hearthholdChannel = 'testflight'`
+  before the game loads. The check is local: no network, no StoreKit call. Xcode
+  may warn that `appStoreReceiptURL` is deprecated (iOS 18); it still works.
+- **Anywhere** (App Store, Google Play and its test tracks, the website): tap
+  the 🏰 on the main menu 7 times quickly, then enter the insider code. The
+  device remembers it until *Turn off* in the panel. Google Play can't tell an
+  internal-test install from a store one, so Android testers use this too.
+
+App Review: guideline 2.3.1 asks for no hidden features, so put the unlock in
+the review notes, e.g. "Testers' tool: tap the castle on the main menu 7 times
+and enter code ____ to start at a later wave."
 
 ## Locally (optional)
 
