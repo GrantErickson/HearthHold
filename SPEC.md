@@ -333,8 +333,11 @@ From Act II the walls alone aren't enough:
 
 ## 13. Debug and tuning
 
-- **Skip ahead** (dev server, or any build with `?debug`): a panel on the main
-  menu starts at any wave from 2 to 150. It grants the income, hero level, perks
+- **Skip ahead** (insiders: the dev server, any build with `?debug`, TestFlight
+  builds of the app, or anyone who taps the 🏰 on the main menu 7 times and
+  enters the insider code; see `src/insider.ts`): a panel on the main
+  menu starts at any wave from 2 to 150. If there is a save it asks for a second
+  tap before replacing it. It grants the income, hero level, perks
   and relics the honest bot had by that wave and spends the coins wave by wave
   in the bot's order, so the base matches a typical run without battle damage.
   The options are a typical base, a strong base (2× income) or coins only, plus

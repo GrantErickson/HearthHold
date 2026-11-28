@@ -31,6 +31,7 @@ import { cast } from './abilities';
 import { pendingChoices } from './progress';
 import { initNative } from './native';
 import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASES, type JumpBase } from './debug';
+import { isInsider, insiderHash } from './insider';
 
 const BOOT_KEY = 'hearthold-boot';
 /** Set for the rest of the tab session once "skip ahead" is used, so retries and Continue keep the test keys. */
@@ -233,10 +234,10 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle } };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash };
 }
 
-/** Test builds: start at a later wave with a base built from a typical run's income. */
+/** Insiders: start at a later wave with a base built from a typical run's income. */
 function startAt(wave: number, base: JumpBase, god: boolean): void {
   Save.clear();
   enableDebug();
@@ -337,7 +338,6 @@ function boot(): void {
   refreshPads(true);
   if (!G.autotest) warmUp(renderer);
 
-  const devTools = import.meta.env.DEV || G.debug;
   UI.init({
     play: () => {
       // A normal game from the menu leaves test mode (unless the URL asked for ?debug).
@@ -374,7 +374,7 @@ function boot(): void {
     },
     toggleMute,
     cycleSpeed,
-    jump: devTools ? startAt : undefined,
+    jump: startAt,
   });
   void initNative({
     pause,
@@ -457,7 +457,7 @@ function boot(): void {
   }
   let testSession = false;
   try {
-    testSession = devTools && sessionStorage.getItem(TEST_KEY) === '1';
+    testSession = isInsider() && sessionStorage.getItem(TEST_KEY) === '1';
   } catch {
     /* ignore */
   }
@@ -486,7 +486,7 @@ function boot(): void {
     UI.clearBanners();
   } else if (mode === 'continue' || (G.debug && params.has('continue'))) startContinue();
   else if (mode === 'new') startNew();
-  else if (devTools && jumpWave > 1) startAt(jumpWave, jumpBase, params.has('god'));
+  else if (isInsider() && jumpWave > 1) startAt(jumpWave, jumpBase, params.has('god'));
   else if (G.debug && params.has('start')) startNew();
   else UI.showScreen('menu');
 

@@ -51,7 +51,7 @@
 
     <section class="screen" id="menu" hidden>
       <div class="panel">
-        <div class="crest" aria-hidden="true">🏰</div>
+        <div class="crest" aria-hidden="true" id="menuCrest">🏰</div>
         <h1>HearthHold<span class="sr-only">: </span><span class="h1-sub">Ember Siege</span></h1>
         <p class="tag">Gather. Build. Hold the keep for 100 waves.</p>
         <div class="stack">
@@ -73,8 +73,15 @@
             <li>Five acts, 100 waves, ten bosses. Don't let the keep fall!</li>
           </ul>
         </div>
+        <form class="dev insider" id="insiderForm" hidden autocomplete="off">
+          <label class="dev-title" for="insiderCode">🔑 Insider code</label>
+          <div class="dev-row">
+            <input type="text" id="insiderCode" maxlength="32" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" />
+            <button class="btn gold" type="submit">Unlock</button>
+          </div>
+        </form>
         <div class="dev" id="devPanel" hidden>
-          <div class="dev-title">🛠 Skip ahead <span>test builds only</span></div>
+          <div class="dev-title">🛠 Skip ahead <span id="jumpWho">insiders only</span><button type="button" class="dev-off" id="btnInsiderOff" hidden>Turn off</button></div>
           <div class="dev-row">
             <label>Wave <input type="number" id="jumpWave" min="2" max="150" step="1" value="21" inputmode="numeric" /></label>
             <select id="jumpBase" aria-label="Starting base">

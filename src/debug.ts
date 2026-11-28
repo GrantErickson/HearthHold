@@ -21,7 +21,7 @@ import type { Enemy } from './units';
  * Developer tools.
  *  ?debug              keyboard cheats (C coins, N next wave, K kill all, H heal keep, G god mode, U +1 wave cleared,
  *                      X +XP, J skip 10 waves) and the "skip ahead" panel on the main menu
- *  ?wave=N             (dev server or ?debug) start at wave N with a base built from a typical run's income;
+ *  ?wave=N             (insiders: see insider.ts) start at wave N with a base built from a typical run's income;
  *                      &base=strong doubles that income, &base=coins builds nothing, &god starts in god mode
  *  ?debug&preset=N     fast-forward N waves with free coins, then play normally
  *  ?autotest           headless bot run; writes a JSON report into the page

@@ -20,6 +20,7 @@ import { ABILITIES, ABILITY_INFO, blocked, cast, cooldown, maxCd, unlocked, type
 import type { HappeningInfo } from './happenings';
 import type { Objective } from './tutorial';
 import type { JumpBase } from './debug';
+import { insiderSource, isInsider, lockInsider, tryInsiderCode, type InsiderSource } from './insider';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -38,8 +39,8 @@ export interface UIHandlers {
   toMenu(): void;
   toggleMute(): void;
   cycleSpeed(dir: number): void;
-  /** Test builds only: start at a later wave. */
-  jump?(wave: number, base: JumpBase, god: boolean): void;
+  /** Insiders only (see insider.ts): start at a later wave. */
+  jump(wave: number, base: JumpBase, god: boolean): void;
 }
 
 type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose';
@@ -172,14 +173,73 @@ function renderChoices(): void {
 const JUMP_KEY = 'hearthold-jump';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
-/** The "skip ahead" panel on the main menu (dev server or ?debug only). */
-function initJumpPanel(jump: NonNullable<UIHandlers['jump']>): void {
+const INSIDER_LABEL: Record<InsiderSource, string> = { dev: ' · test build', testflight: ' · TestFlight', code: '' };
+
+/** Show or hide the insider tools to match insiderSource(). */
+function refreshInsider(): void {
+  const src = insiderSource();
+  $('devPanel').hidden = !src;
+  if (src) setText($('jumpWho'), `insiders only${INSIDER_LABEL[src]}`);
+  $('btnInsiderOff').hidden = src !== 'code';
+}
+
+/** The secret way in: tap the castle on the main menu 7 times in quick succession, then enter the insider code. */
+function initInsiderGesture(): void {
+  const crest = $('menuCrest');
+  const form = $<HTMLFormElement>('insiderForm');
+  const input = $<HTMLInputElement>('insiderCode');
+  let taps = 0;
+  let lastTap = 0;
+  crest.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (isInsider()) return;
+    const now = performance.now();
+    taps = now - lastTap < 1200 ? taps + 1 : 1;
+    lastTap = now;
+    crest.classList.remove('tap');
+    void crest.offsetWidth;
+    crest.classList.add('tap');
+    if (taps < 7) return;
+    taps = 0;
+    form.hidden = false;
+    input.value = '';
+    input.focus();
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    Sfx.unlock();
+    if (tryInsiderCode(input.value)) {
+      input.blur();
+      form.hidden = true;
+      Sfx.play('unlock');
+      refreshInsider();
+      $('devPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+    Sfx.play('deny');
+    input.value = '';
+    form.classList.remove('nope');
+    void form.offsetWidth;
+    form.classList.add('nope');
+  });
+  $('btnInsiderOff').addEventListener('click', (e) => {
+    e.stopPropagation();
+    Sfx.play('click');
+    lockInsider();
+    refreshInsider();
+  });
+}
+
+/** The "skip ahead" panel on the main menu (insiders only: see insider.ts). */
+function initJumpPanel(jump: UIHandlers['jump']): void {
   const input = $<HTMLInputElement>('jumpWave');
   const base = $<HTMLSelectElement>('jumpBase');
   const god = $<HTMLInputElement>('jumpGod');
   const btn = $('btnJump');
   const info = $('jumpInfo');
   const chips = $('jumpChips');
+  /** A tester's real save is one tap away from being replaced, so ask first, like Play does. */
+  let confirmErase = false;
   try {
     const d = JSON.parse(localStorage.getItem(JUMP_KEY) ?? '{}') as { wave?: number; base?: JumpBase; god?: boolean };
     if (d.wave) input.value = String(d.wave);
@@ -194,6 +254,8 @@ function initJumpPanel(jump: NonNullable<UIHandlers['jump']>): void {
   const chipEls: { b: HTMLButtonElement; w: number }[] = [];
   const refresh = (): void => {
     const w = wave();
+    confirmErase = false;
+    btn.classList.remove('warn');
     setText(btn, `Start at wave ${w}`);
     const act = actOf(w);
     const extra = w % 10 === 0 ? ` · boss: ${bossName(w)}` : isBossWave(w) ? ' · champions' : '';
@@ -215,12 +277,19 @@ function initJumpPanel(jump: NonNullable<UIHandlers['jump']>): void {
   }
   const go = (): void => {
     const w = wave();
+    Sfx.unlock();
+    if (Save.read() && !confirmErase) {
+      confirmErase = true;
+      Sfx.play('click');
+      setText(btn, 'Tap again to replace your save');
+      btn.classList.add('warn');
+      return;
+    }
     try {
       localStorage.setItem(JUMP_KEY, JSON.stringify({ wave: w, base: base.value, god: god.checked }));
     } catch {
       /* ignore */
     }
-    Sfx.unlock();
     Sfx.play('click');
     jump(w, base.value as JumpBase, god.checked);
   };
@@ -232,8 +301,10 @@ function initJumpPanel(jump: NonNullable<UIHandlers['jump']>): void {
     e.stopPropagation();
     go();
   });
+  base.addEventListener('change', refresh);
+  god.addEventListener('change', refresh);
   refresh();
-  $('devPanel').hidden = false;
+  refreshInsider();
 }
 
 export const UI = {
@@ -342,7 +413,8 @@ export const UI = {
     on('structureLost', () => UI.toast('A defense fell — rebuild it at half price'));
     UI.refreshSound();
     UI.refreshMenu();
-    if (h.jump) initJumpPanel(h.jump);
+    initJumpPanel(h.jump);
+    initInsiderGesture();
   },
 
   refreshMenu(): void {

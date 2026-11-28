@@ -130,6 +130,11 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
   `http://localhost:5173/?wave=61&base=strong&god`. In game, `J` skips another
   10 waves, `N` starts the wave, `K` kills everything; the keys are listed
   bottom-left. On the published site, add `?debug` to get the same tools.
+- **Insiders get the same panel** (`src/insider.ts`): TestFlight builds of the
+  iPhone / iPad app show it automatically. Anywhere else (App Store, Google
+  Play, the website) tap the 🏰 on the main menu 7 times quickly and enter the
+  insider code; the device remembers it until *Turn off*. The code is shared
+  privately, not written down here: only its hash is in the source.
 - `/?debug` enables cheat keys; `/?debug&preset=60&fight=20` plays the first 60
   waves with the bot instead (slower, but the base shows battle damage). See
   SPEC §13.
