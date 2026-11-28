@@ -60,9 +60,25 @@ export const capacity = (): number => Stat.heroCap();
 export const maxHp = (): number => Stat.heroMaxHp();
 export const respawnIn = (): number => Math.max(0, CFG.hero.respawn - deadT);
 
+/** A gold ring on the ground (with a dark edge so it shows on any ground): the hero stands out in a crowd. */
+let halo: THREE.Group | null = null;
+let haloMat: THREE.MeshBasicMaterial | null = null;
+const HERO_SCALE = 1.22;
+
 export function heroInit(): void {
   model = unitModel('hero');
+  model.group.scale.setScalar(HERO_SCALE);
   scene.add(model.group);
+  halo = new THREE.Group();
+  haloMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.8, depthWrite: false });
+  const edge = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.98, 48), new THREE.MeshBasicMaterial({ color: 0x2a1a08, transparent: true, opacity: 0.3, depthWrite: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.9, 48), haloMat);
+  for (const [m, o] of [[edge, 6], [ring, 7]] as const) {
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = o;
+    halo.add(m);
+  }
+  scene.add(halo);
   stackGroup = new THREE.Group();
   stackGroup.position.set(0, 1.1, -0.45);
   model.body.add(stackGroup);
@@ -274,6 +290,7 @@ export function heroUpdate(dt: number): void {
       dust(hero.x - Math.sin(hero.facing) * 0.3, hero.z - Math.cos(hero.facing) * 0.3, 0.45);
     }
   }
+  if (halo) halo.visible = hero.alive;
   if (!hero.alive) {
     deadT += dt;
     m.group.rotation.x = Math.max(-Math.PI / 2, m.group.rotation.x - dt * 6);
@@ -364,7 +381,12 @@ export function heroUpdate(dt: number): void {
 
   hero.facing = angleLerp(hero.facing, targetFacing, Math.min(1, dt * 14));
   // Over the top of a standing wall in one bound.
-  m.group.position.set(hero.x, wallHop(hero.x, hero.z, hero.r), hero.z);
+  const hopY = wallHop(hero.x, hero.z, hero.r);
+  m.group.position.set(hero.x, hopY, hero.z);
+  if (halo && haloMat) {
+    halo.position.set(hero.x, hopY + 0.05, hero.z);
+    haloMat.opacity = 0.7 + Math.sin(G.time * 3) * 0.15;
+  }
   if (spinT > 0) {
     spinT -= dt;
     m.group.rotation.y = hero.facing + (1 - spinT / 0.45) * Math.PI * 4;
@@ -373,5 +395,5 @@ export function heroUpdate(dt: number): void {
   if (stunned) m.body.rotation.z = Math.sin(G.time * 20) * 0.08;
   else m.body.rotation.z = 0;
   updateStack(hero.moving);
-  bar.set(hero.hp / mh, hero.x, 2.45, hero.z);
+  bar.set(hero.hp / mh, hero.x, 2.85, hero.z);
 }

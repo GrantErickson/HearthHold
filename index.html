@@ -97,8 +97,11 @@
         <h2>Paused</h2>
         <div class="stack">
           <button class="btn primary" id="btnResume">Resume</button>
-          <button class="btn" id="btnMute2">Sound: on</button>
-          <button class="btn" id="btnMusic">Music: on</button>
+          <div class="vol">
+            <label class="vol-row"><span>Music</span><input type="range" id="volMusic" min="0" max="100" step="5" /><b id="volMusicVal">80%</b></label>
+            <label class="vol-row"><span>Effects</span><input type="range" id="volSfx" min="0" max="100" step="5" /><b id="volSfxVal">80%</b></label>
+            <p class="vol-note" id="volNote" hidden>Sound is muted. Moving a slider turns it back on.</p>
+          </div>
           <button class="btn" id="btnRestart">Restart this wave</button>
           <button class="btn" id="btnMenu">Main menu</button>
         </div>

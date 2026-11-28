@@ -17,7 +17,7 @@ no accounts.** Progress is stored only in the player's browser.
 |---|---|
 | Setting | Medieval village |
 | Pressure | Enemy waves on a timer, each bigger than the last |
-| Visuals | Low-poly 3D (Three.js), tilted camera following the hero (a little closer on touch screens); day for building, dusk/night for fighting |
+| Visuals | Low-poly 3D (Three.js), tilted camera following the hero (a little closer on touch screens); day for building, dusk/night for fighting. The hero stands out from the garrison: a little bigger, a gold-crowned helm with a red crest, gold shoulders, a long red cape and a gold ring on the ground |
 | Devices | Desktop (keyboard) and phone (touch joystick + on-screen ability buttons) |
 | Length | 100 waves in 5 acts (≈5× the original 20). Boss every 10 waves, champions every 5. Endless mode afterwards |
 | Losing | Keep destroyed = game over; retry from the start of that wave (auto-save) |
@@ -42,6 +42,13 @@ no accounts.** Progress is stored only in the player's browser.
   wind sway for trees and grass, act seasons (autumn/grey/winter tints on leafy
   colours), snow on upward faces, self-lit glow (torches, crystals, runes, eyes)
   and windows that light up at night.
+- Village buildings are built to read from the high camera: gable roofs of
+  overlapping tile rows in varied shades (the far slope a little darker) with a
+  dark ridge, eave and barge boards; half-timbered or stone walls with shuttered
+  windows, flower boxes and arched doors; chimneys and lean-to sheds. The
+  barracks has a stone watchtower, the academy a domed tower with a balcony, and
+  the keep's towers have banded roofs with gold finials, arrow slits and a crest
+  over the door.
 - Particles and health bars are instanced (a handful of draw calls in total):
   rounded debris chunks (big blasts make them trail smoke), cartoon smoke puffs
   (shaded balls that pop in and shrink away), white-hot fire puffs, additive
@@ -56,16 +63,42 @@ no accounts.** Progress is stored only in the player's browser.
   status effects tint smoothly instead of swapping whole-model colours.
 - Sound is synthesized with the Web Audio API (no audio files): layered
   effects (transient, body, sub thump, tail) with pitch variation, stereo pan
-  and distance muffling, a shared reverb, a limiter and a voice cap. The keep's
+  and distance muffling, a shared reverb and a voice cap. Effects and music have
+  separate compressors, so a busy fight can't squash the music; a limiter on the
+  sum catches the loudest peaks. The keep's
   heartbeat sounds when it is low. No sound is scheduled until a user gesture
-  has started the audio context. Pause menu: Sound on/off, Music on/off.
-- **Music** (`src/music.ts`) is synthesized too: pads, Karplus–Strong lute and
-  harp, flute, brass with an opening filter, string ostinato and tremolo, a
-  formant choir, FM bells, taiko, timpani and snare. It is scheduled 0.3 s ahead
+  has started the audio context. Pause menu: Music and Effects volume sliders
+  (0–100%, starting at 80%, saved on the device); M or the speaker button mutes
+  everything, and moving a slider while muted turns the sound back on.
+- **Music** (`src/music.ts`) is synthesized too: pads, Karplus–Strong lute,
+  harp and hammered dulcimer, flute, tin whistle, clarinet, fiddle, cello, horns,
+  a hurdy-gurdy drone, brass with an opening filter, string ostinato and
+  tremolo, a formant choir, FM bells, birdsong, taiko, timpani, snare, bodhrán
+  and tambourine. It is scheduled 0.5 s ahead
   on the audio clock and built on one theme (A, B, C phrases in the major, a
   minor version for battle, a Phrygian figure for bosses).
-  - Menu: the theme on flute and harp. Build phase: lute, flute and frame drum;
-    in the last ten seconds of the countdown timpani, a snare roll and a cymbal
+  - Menu: the theme on flute and harp, with a cello.
+  - Build phase: a medley of five pieces on the theme. Each build phase starts
+    on the next piece, and a long one moves on to the piece after (a harp
+    glissando turns the page):
+    - *Hearth* (96 bpm): the theme in three arrangements that take turns (flute
+      over harp and cello; clarinet over picked lute; flute and clarinet in
+      tenths with horns, tambourine and a walking bass), ornamented more each
+      time round, with an improvised whistle solo in the interlude.
+    - *Reel* (116 bpm): the theme's opening as a running fiddle tune over
+      dulcimer and bodhrán, the lift on whistle, then an improvised fiddle solo.
+    - *Pastorale* (72 bpm, a fourth lower): drone, rolling harp, the cello sings
+      Theme A at half speed, a clarinet improvises, birdsong.
+    - *Festival* (108 bpm, a fifth lower): strummed dulcimer and lute, horns and
+      flute, fiddle and whistle in call and response, then up a step for the
+      last four bars.
+    - *Ballad* (84 bpm, relative minor): fingerpicked lute, whistle and flute on
+      the theme in the minor, the horn on the lift, an improvised clarinet.
+  - The improviser plays chord tones on the beat and scale steps between, turns
+    the line now and then, often answers its first bar a step away, and lands on
+    the chord's root or third. Theme phrases get turns, runs into leaps and
+    long-short lilts. Both are seeded per performance, so no two are the same.
+  - In the last ten seconds of the countdown timpani, a snare roll and a cymbal
     swell lead into the horn.
   - Waves switch to battle music on the next beat, in the parallel minor. It
     opens with the battle theme on brass; drums and bass are always there, and

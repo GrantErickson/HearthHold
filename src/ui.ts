@@ -243,8 +243,8 @@ export const UI = {
       'hud', 'coinPill', 'coinVal', 'carryPill', 'carryVal', 'hpPill', 'hpBar', 'lvlPill', 'lvlVal', 'xpBar', 'lvlNew', 'objective', 'objText', 'buffs',
       'waveCard', 'waveAct', 'waveTitle', 'waveSub', 'waveMod', 'waveBar', 'callBtn', 'keepCard', 'keepBar', 'bossCard', 'bossName', 'bossBar', 'bossShield',
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnHow', 'how', 'btnResume',
-      'btnRestart', 'btnMenu', 'btnMute2', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
-      'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'btnMusic', 'campList',
+      'btnRestart', 'btnMenu', 'volMusic', 'volMusicVal', 'volSfx', 'volSfxVal', 'volNote', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
+      'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
     ];
     els = {};
     for (const id of ids) els[id] = $(id);
@@ -270,11 +270,19 @@ export const UI = {
     click('btnResume', h.resume);
     click('btnRestart', h.retry);
     click('btnMenu', h.toMenu);
-    click('btnMute2', h.toggleMute);
-    click('btnMusic', () => {
-      Sfx.setMusic(!Sfx.musicOn());
-      UI.refreshSound();
-    });
+    // Volume sliders. Moving one while muted turns the sound back on; effects play a sample of the new level.
+    for (const [id, kind] of [['volMusic', 'music'], ['volSfx', 'sfx']] as const) {
+      const input = els[id] as HTMLInputElement;
+      input.addEventListener('input', () => {
+        Sfx.unlock();
+        if (Sfx.isMuted()) h.toggleMute();
+        Sfx.setVolume(kind, Number(input.value) / 100);
+        UI.refreshSound();
+      });
+      input.addEventListener('change', () => {
+        if (kind === 'sfx') Sfx.play('coin');
+      });
+    }
     click('btnRetry', h.retry);
     click('btnNew2', h.newGame);
     click('btnEndless', h.endless);
@@ -347,8 +355,14 @@ export const UI = {
   refreshSound(): void {
     const m = Sfx.isMuted();
     setText(els.muteBtn, m ? '🔇' : '🔊');
-    setText(els.btnMute2, m ? 'Sound: off' : 'Sound: on');
-    setText(els.btnMusic, Sfx.musicOn() ? 'Music: on' : 'Music: off');
+    for (const [id, kind] of [['volMusic', 'music'], ['volSfx', 'sfx']] as const) {
+      const pct = Math.round(Sfx.volume(kind) * 100);
+      const input = els[id] as HTMLInputElement;
+      if (document.activeElement !== input) input.value = String(pct);
+      input.style.setProperty('--fill', `${pct}%`);
+      setText(els[id + 'Val'], `${pct}%`);
+    }
+    els.volNote.hidden = !m;
   },
 
   refreshSpeed(): void {

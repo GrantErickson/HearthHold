@@ -1,7 +1,8 @@
 /**
  * Synthesized sound (no audio files): layered effects through a small mixing
  * desk (stereo pan, distance muffling, a shared reverb and a limiter). The
- * music (music.ts) plays through the same desk on its own bus.
+ * music (music.ts) plays through the same desk on its own bus and compressor,
+ * so a busy fight can't squash it.
  */
 export type SfxName =
   | 'chop' | 'mine' | 'pickup' | 'drop' | 'coin' | 'pay' | 'build' | 'unlock' | 'swing' | 'hit'
@@ -12,9 +13,15 @@ export type SfxName =
   | 'heartbeat' | 'steal' | 'slam' | 'warn' | 'launch' | 'bigexplode' | 'grapple' | 'wardrum' | 'rally';
 
 const MUTE_KEY = 'hearthold-muted';
+/** Older saves: music on/off. */
 const MUSIC_KEY = 'hearthold-music';
+const VOL_KEY = 'hearthold-volume';
 const MASTER_VOL = 0.62;
-const MUSIC_VOL = 0.5;
+/** Volume sliders start at 80%, which is the designed mix; 100% is a little louder. */
+const DEFAULT_VOL = 0.8;
+/** Bus gains at 100%. */
+const MUSIC_FULL = 0.625;
+const SFX_FULL = 1.25;
 const MAX_VOICES = 44;
 
 let ctx: AudioContext | null = null;
@@ -22,13 +29,20 @@ let master: GainNode | null = null;
 let sfxBus: GainNode | null = null;
 let musicBus: GainNode | null = null;
 let reverbIn: GainNode | null = null;
+/** The limiter on the sum: the only thing loud effects can push the music down with (debug meter). */
+let duck: DynamicsCompressorNode | null = null;
 let white: AudioBuffer | null = null;
 let brown: AudioBuffer | null = null;
 let muted = false;
-let musicOn = true;
+const vol = { music: DEFAULT_VOL, sfx: DEFAULT_VOL };
+const clamp01 = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : DEFAULT_VOL);
 try {
   muted = localStorage.getItem(MUTE_KEY) === '1';
-  musicOn = localStorage.getItem(MUSIC_KEY) !== '0';
+  const saved = JSON.parse(localStorage.getItem(VOL_KEY) ?? 'null') as { music?: unknown; sfx?: unknown } | null;
+  if (saved) {
+    vol.music = clamp01(saved.music);
+    vol.sfx = clamp01(saved.sfx);
+  } else if (localStorage.getItem(MUSIC_KEY) === '0') vol.music = 0;
 } catch {
   /* storage blocked: default to sound on */
 }
@@ -61,7 +75,7 @@ export function makeNoise(c: BaseAudioContext, kind: 'white' | 'brown'): AudioBu
 }
 
 /** A short, dark hall: decaying stereo noise, low-passed as it fades. */
-export function makeImpulse(c: BaseAudioContext): AudioBuffer {
+function makeImpulse(c: BaseAudioContext): AudioBuffer {
   const len = Math.floor(c.sampleRate * 2.2);
   const b = c.createBuffer(2, len, c.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -77,35 +91,70 @@ export function makeImpulse(c: BaseAudioContext): AudioBuffer {
   return b;
 }
 
+function compressor(c: BaseAudioContext, threshold: number, knee: number, ratio: number, attack: number, release: number): DynamicsCompressorNode {
+  const k = c.createDynamicsCompressor();
+  k.threshold.value = threshold;
+  k.knee.value = knee;
+  k.ratio.value = ratio;
+  k.attack.value = attack;
+  k.release.value = release;
+  return k;
+}
+
+export interface Desk {
+  master: GainNode;
+  sfx: GainNode;
+  music: GainNode;
+  verb: GainNode;
+  limiter: DynamicsCompressorNode;
+}
+
+/**
+ * The mixing desk. Effects and music are compressed separately, so a pile of
+ * explosions can't pump the music down; a limiter on the sum only catches the
+ * loudest peaks. The shared reverb returns through the effects' compressor.
+ */
+export function makeDesk(c: BaseAudioContext): Desk {
+  const limiter = compressor(c, -3, 0, 20, 0.002, 0.15);
+  limiter.connect(c.destination);
+  const master = c.createGain();
+  master.gain.value = MASTER_VOL;
+  master.connect(limiter);
+  const sfxComp = compressor(c, -14, 10, 5, 0.004, 0.22);
+  sfxComp.connect(master);
+  const sfx = c.createGain();
+  sfx.gain.value = DEFAULT_VOL * SFX_FULL;
+  sfx.connect(sfxComp);
+  const musicComp = compressor(c, -14, 10, 5, 0.004, 0.22);
+  musicComp.connect(master);
+  const music = c.createGain();
+  music.gain.value = DEFAULT_VOL * MUSIC_FULL;
+  music.connect(musicComp);
+  const conv = c.createConvolver();
+  conv.buffer = makeImpulse(c);
+  const verb = c.createGain();
+  const verbOut = c.createGain();
+  verbOut.gain.value = 0.55;
+  verb.connect(conv);
+  conv.connect(verbOut);
+  verbOut.connect(sfxComp);
+  return { master, sfx, music, verb, limiter };
+}
+
 function ensure(): AudioContext | null {
   if (!ctx) {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
     const c = (ctx = new AC());
-    master = c.createGain();
+    const d = makeDesk(c);
+    master = d.master;
     master.gain.value = muted ? 0 : MASTER_VOL;
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 10;
-    comp.ratio.value = 5;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.22;
-    comp.connect(master);
-    master.connect(c.destination);
-    sfxBus = c.createGain();
-    sfxBus.connect(comp);
-    musicBus = c.createGain();
-    musicBus.gain.value = musicOn ? MUSIC_VOL : 0;
-    musicBus.connect(comp);
-    const verb = c.createConvolver();
-    verb.buffer = makeImpulse(c);
-    reverbIn = c.createGain();
-    reverbIn.gain.value = 1;
-    const verbOut = c.createGain();
-    verbOut.gain.value = 0.55;
-    reverbIn.connect(verb);
-    verb.connect(verbOut);
-    verbOut.connect(comp);
+    sfxBus = d.sfx;
+    sfxBus.gain.value = vol.sfx * SFX_FULL;
+    musicBus = d.music;
+    musicBus.gain.value = vol.music * MUSIC_FULL;
+    reverbIn = d.verb;
+    duck = d.limiter;
     white = makeNoise(c, 'white');
     brown = makeNoise(c, 'brown');
   }
@@ -525,14 +574,14 @@ const defs: Record<SfxName, Def> = {
 
 /** What the score (music.ts) plays through. Null until sound is unlocked, and with sound or music off. */
 export function musicHost(): { ctx: AudioContext; out: AudioNode; verb: AudioNode | null } | null {
-  if (!ctx || !musicBus || muted || !musicOn || ctx.state !== 'running') return null;
+  if (!ctx || !musicBus || muted || vol.music <= 0 || ctx.state !== 'running') return null;
   return { ctx, out: musicBus, verb: reverbIn };
 }
 
 // ───────────────────────────── API ─────────────────────────────
 
-function play(name: SfxName, vol: number, o: VoiceOpts): void {
-  if (muted) return;
+function play(name: SfxName, v: number, o: VoiceOpts): void {
+  if (muted || vol.sfx <= 0) return;
   // Only make sounds once a user gesture has started the audio context.
   // Scheduling nodes on a suspended context just piles them up (and stalls the game).
   if (!ctx || ctx.state !== 'running') return;
@@ -547,7 +596,7 @@ function play(name: SfxName, vol: number, o: VoiceOpts): void {
   try {
     const d = defs[name];
     const V = voice(ctx, { ...o, wet: (d.wet ?? 0) + (o.wet ?? 0), vary: d.vary ?? o.vary });
-    d.play(V, vol);
+    d.play(V, v);
     voiceEnds.push(V.end);
   } catch (e) {
     // Audio glitches must never break the game.
@@ -582,6 +631,11 @@ export const Sfx = {
     if (on && ctx.state === 'suspended') void ctx.resume();
     else if (!on && ctx.state === 'running') void ctx.suspend();
   },
+  /** Debug: how many dB loud effects are pulling the music down right now, and live effect voices. */
+  meter(): { duck: number; voices: number } {
+    const ct = ctx?.currentTime ?? 0;
+    return { duck: duck ? duck.reduction : 0, voices: voiceEnds.filter((e) => e > ct).length };
+  },
   isMuted(): boolean {
     return muted;
   },
@@ -594,16 +648,18 @@ export const Sfx = {
     }
     if (master) master.gain.value = m ? 0 : MASTER_VOL;
   },
-  musicOn(): boolean {
-    return musicOn;
+  /** Music or effects volume, 0–1 (the sliders in the pause menu). */
+  volume(kind: 'music' | 'sfx'): number {
+    return vol[kind];
   },
-  setMusic(on: boolean): void {
-    musicOn = on;
+  setVolume(kind: 'music' | 'sfx', v: number): void {
+    vol[kind] = clamp01(v);
     try {
-      localStorage.setItem(MUSIC_KEY, on ? '1' : '0');
+      localStorage.setItem(VOL_KEY, JSON.stringify(vol));
     } catch {
       /* ignore */
     }
-    if (musicBus && ctx) musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, ctx.currentTime, 0.1);
+    const bus = kind === 'music' ? musicBus : sfxBus;
+    if (bus && ctx) bus.gain.setTargetAtTime(vol[kind] * (kind === 'music' ? MUSIC_FULL : SFX_FULL), ctx.currentTime, 0.05);
   },
 };
