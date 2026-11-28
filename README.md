@@ -26,8 +26,10 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
   squash and stretch, knock-back, hit-stop, big layered explosions with screen
   shockwaves, scorch marks and enemies sent flying.
 - **Synthesized sound and music**: layered, positional effects with reverb, and
-  an adaptive score built on the HearthHold theme. A village tune while you
-  build, with drums rising as the countdown runs out; battle music that adds
+  an adaptive score built on the HearthHold theme. While you build, a medley of
+  five village pieces (the theme, a fiddle reel, a pastorale, a festival dance
+  and a minor ballad) with improvised solos that are new every time, and drums
+  rising as the countdown runs out; battle music that adds
   strings, brass and choir as the danger grows; a boss theme; a march when the
   hero leads a sally; a fanfare for every cleared wave. Each act has its own key.
 - **Many ways to level up**: hero XP with perk choices, four abilities, boss
@@ -80,8 +82,8 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 - **Abilities:** Q Whirlwind · E War Cry · R Meteor · F Bastion (or the buttons).
 - **Perks and relics:** L or click the level badge, then 1/2/3.
 - **Game speed:** `[` and `]` or the speed button. **Call wave early:** Space.
-- **Zoom:** mouse wheel. **Pause:** Esc / P · **Mute:** M (the pause menu also
-  turns the music on and off)
+- **Zoom:** mouse wheel. **Pause:** Esc / P · **Mute:** M (the pause menu has
+  separate Music and Effects volume sliders)
 
 ## Project layout
 

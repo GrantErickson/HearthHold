@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { EnemyType, ResType } from './state';
+import { mulberry32 } from './util';
 
 /**
  * All models are built from primitives and merged into one geometry per model
@@ -19,6 +20,9 @@ interface Part {
   e?: number;
   /** Facet the part (crystals, rocks, spikes) instead of smooth shading. */
   flat?: boolean;
+  /** Placement after the part's own transform: turn about Y, then move (see `placed`). */
+  wy?: number;
+  wp?: V3;
 }
 
 const PI = Math.PI;
@@ -127,7 +131,7 @@ uniform vec4 uSeason;`,
 }
 #endif
 #ifdef USE_SNOW
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), uSnow * smoothstep(0.6, 0.95, vUpN));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.65), uSnow * smoothstep(0.6, 0.95, vUpN));
 #endif`,
       )
       .replace(
@@ -265,6 +269,8 @@ function merge(parts: Part[], ao: boolean): THREE.BufferGeometry {
     _s.set(pt.s[0], pt.s[1], pt.s[2]);
     _m.compose(_p, _q, _s);
     g.applyMatrix4(_m);
+    if (pt.wy) g.rotateY(pt.wy);
+    if (pt.wp) g.translate(pt.wp[0], pt.wp[1], pt.wp[2]);
     // Keep the primitive's own (smooth) normals; facet only where asked or missing.
     if (pt.flat || !g.getAttribute('normal')) g.computeVertexNormals();
     const pa = g.attributes.position.array;
@@ -317,7 +323,7 @@ export function makeMesh(geo: THREE.BufferGeometry, cast = true, receive = true,
 
 export type HumanKind = 'hero' | 'soldier' | 'ranger' | 'lumber' | 'miner' | 'merchant' | EnemyType;
 type Helmet =
-  | 'knight' | 'horn' | 'hood' | 'cap' | 'miner' | 'kettle' | 'bandana' | 'crown' | 'bald'
+  | 'royal' | 'horn' | 'hood' | 'cap' | 'miner' | 'kettle' | 'bandana' | 'crown' | 'bald'
   | 'feather' | 'fullhelm' | 'icecrown' | 'dread' | 'troll' | 'hat';
 type Weapon =
   | 'sword' | 'dagger' | 'axe' | 'pick' | 'spear' | 'club' | 'bow' | 'hammer'
@@ -352,12 +358,17 @@ interface HumanSpec {
   rope?: boolean;
   pauldrons?: number;
   weaponColor?: number;
+  /** The hero: a long flared cape with a gold hem, and a gold collar. */
+  regal?: boolean;
 }
+
+const GOLD = 0xf2c230;
 
 const BONE = 0xe8e0cc;
 
 const SPECS: Partial<Record<HumanKind, HumanSpec>> = {
-  hero: { body: 0x2d63c8, legs: 0x3a3346, skin: 0xf1c27d, helmet: 'knight', plume: 0xf2c94c, cape: 0xc23b3b, weapon: 'sword', shield: 'round', shieldColor: 0x2d63c8, belt: 0x6b4a2a, pauldrons: 0xc9d1d9 },
+  // The hero reads from above by gold and red: crowned helm, red crest, gold shoulders, a big red cape.
+  hero: { body: 0x2d63c8, legs: 0x3a3346, skin: 0xf1c27d, helmet: 'royal', plume: 0xd8312a, cape: 0xc8302a, weapon: 'sword', shield: 'round', shieldColor: 0x2d63c8, belt: 0x6b4a2a, pauldrons: 0xe8b62c, regal: true },
   soldier: { body: 0x4f78c4, legs: 0x3a3346, skin: 0xe8b98a, helmet: 'kettle', weapon: 'spear', shield: 'round', shieldColor: 0x9a6b3a },
   ranger: { body: 0x3f7a3a, legs: 0x3a3346, skin: 0xe8b98a, helmet: 'hood', hood: 0x2f5a2a, weapon: 'bow', belt: 0x6b4a2a },
   lumber: { body: 0x3a8a4a, legs: 0x3a4f7a, skin: 0xf0c090, helmet: 'cap', cap: 0xe0a83a, weapon: 'axe', beard: 0x8a5a2a },
@@ -465,11 +476,14 @@ function torsoParts(sp: HumanSpec): Part[] {
   const bone = 0xefe4c8;
   const top = HEAD_Y + 0.02;
   switch (sp.helmet) {
-    case 'knight':
+    case 'royal':
+      // Bright steel under a gold circlet, with a tall horsehair crest that trails down the back.
       p.push(
-        dome(0.3, 0xc9d1d9, [0, top, 0], [1, 1.05, 1]),
-        cyl(0.3, 0.3, 0.08, 10, 0xa8b0b8, [0, top, 0]),
-        box(0.08, 0.36, 0.44, sp.plume ?? 0xffffff, [0, top + 0.36, -0.04]),
+        dome(0.31, 0xdde4ec, [0, top, 0], [1, 1.05, 1]),
+        cyl(0.318, 0.322, 0.1, 12, GOLD, [0, top + 0.02, 0]),
+        ...[0, 1, 2, 3, 4].map((i) => cone(0.045, 0.15, 4, GOLD, [Math.sin(i * 1.257) * 0.29, top + 0.13, Math.cos(i * 1.257) * 0.29])),
+        sph(0.3, 10, 6, sp.plume ?? 0xd8312a, [0, top + 0.34, -0.06], ZERO, [0.22, 0.55, 1.15]),
+        box(0.1, 0.42, 0.12, sp.plume ?? 0xd8312a, [0, top + 0.1, -0.36], [0.35, 0, 0]),
       );
       break;
     case 'horn':
@@ -493,7 +507,7 @@ function torsoParts(sp: HumanSpec): Part[] {
       p.push(dome(0.3, 0xe8c23a, [0, top, 0]), cyl(0.32, 0.32, 0.05, 10, 0xd0aa2a, [0, top, 0]), glow(ball(0.07, 0xfff6b0, [0, top + 0.08, 0.29]), 2));
       break;
     case 'kettle':
-      p.push(dome(0.29, 0x9aa3ad, [0, top, 0]), cyl(0.44, 0.44, 0.05, 12, 0x9aa3ad, [0, top, 0]));
+      p.push(dome(0.29, 0x9aa3ad, [0, top, 0]), cyl(0.37, 0.37, 0.05, 12, 0x9aa3ad, [0, top, 0]));
       break;
     case 'bandana':
       p.push(dome(0.28, 0x2a2a2a, [0, top - 0.04, 0]), box(0.08, 0.22, 0.06, 0x2a2a2a, [0.05, top - 0.1, -0.28]));
@@ -548,7 +562,14 @@ function torsoParts(sp: HumanSpec): Part[] {
     case 'bald':
       break;
   }
-  if (sp.cape) p.push(box(0.6 * b, 0.95, 0.07, sp.cape, [0, 1.0, -0.32 * b], [0.14, 0, 0]));
+  if (sp.cape && sp.regal) {
+    // Wider and flared back, so it shows from above; a gold hem and collar.
+    p.push(
+      box(0.76, 1.08, 0.07, sp.cape, [0, 0.96, -0.38], [0.3, 0, 0]),
+      box(0.78, 0.09, 0.09, GOLD, [0, 0.45, -0.53], [0.3, 0, 0]),
+      tor(0.2, 0.045, GOLD, [0, 1.38, 0], [PI / 2, 0, 0], PI * 2),
+    );
+  } else if (sp.cape) p.push(box(0.6 * b, 0.95, 0.07, sp.cape, [0, 1.0, -0.32 * b], [0.14, 0, 0]));
   if (sp.shield === 'round') {
     p.push(
       cyl(0.36, 0.36, 0.09, 12, sp.shieldColor ?? 0x8a6a3a, [-0.55 * b, 1.0, 0.08], [0, 0, PI / 2]),
@@ -1289,12 +1310,228 @@ export function itemGeo(t: ItemKind): THREE.BufferGeometry {
 
 // ───────────────────────────── Buildings ─────────────────────────────
 
+const TIMBER = 0x5a3d26;
+const PLASTER = 0xeee0c4;
+const STONE = 0x9a948a;
+const GLASS = 0xffd27a;
+
+/** A colour made brighter (k > 1) or darker (k < 1). */
+function shade(c: number, k: number): number {
+  const f = (v: number) => Math.min(255, Math.round(v * k));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+}
+
+/** Turn parts about the vertical axis, then move them (to dress each face of a building the same way). */
+function placed(parts: Part[], ry: number, x = 0, z = 0): Part[] {
+  const c = Math.cos(ry), s = Math.sin(ry);
+  for (const pt of parts) {
+    const w = pt.wp ?? ZERO;
+    pt.wy = (pt.wy ?? 0) + ry;
+    pt.wp = [w[0] * c + w[2] * s + x, w[1], -w[0] * s + w[2] * c + z];
+  }
+  return parts;
+}
+
+/**
+ * A gabled roof that reads as a roof from above: overhanging rows of shingles
+ * in two shades, a dark ridge cap and timber boards on the eaves and gables.
+ * Ridge along X, span `W` along Z, base at `at`.
+ */
+/**
+ * Rows of tiles on one slope that runs from the eave at (z + side·run, y) up to
+ * (z, y + H). Each row is a few tiles of slightly different shades.
+ */
+function tileRows(L: number, run: number, H: number, c: number, at: V3, side: number, rows: number, k: number, rnd: () => number): Part[] {
+  const [x, y, z] = at;
+  const s = Math.hypot(run, H);
+  const th = Math.atan2(H, run);
+  const nY = run / s, nZ = H / s;
+  const rowW = (s * 1.14) / rows;
+  const n = Math.max(2, Math.round((L + 0.3) / 0.75));
+  const segL = (L + 0.3) / n;
+  const p: Part[] = [];
+  for (let i = 0; i < rows; i++) {
+    // From a little past the eave up to the top; lower rows stand a touch prouder, like overlapping tiles.
+    const f = -0.12 + ((i + 0.5) * 1.12) / rows;
+    const off = 0.05 + (rows - i) * 0.012;
+    const stagger = i % 2 ? segL / 2 : 0;
+    for (let j = 0; j < n; j++) {
+      let x0 = -(L + 0.3) / 2 + j * segL + stagger;
+      let len = segL + 0.01;
+      if (x0 + len > (L + 0.3) / 2) len = (L + 0.3) / 2 - x0;
+      if (j === 0 && stagger) {
+        // Fill the gap the stagger leaves at the start of the row.
+        p.push(sbox(stagger, 0.08, rowW, shade(c, (0.86 + rnd() * 0.16) * k), [x - (L + 0.3) / 2 + stagger / 2, y + f * H + nY * off, z + side * ((1 - f) * run + nZ * off)], [side * th, 0, 0]));
+      }
+      if (len <= 0.02) continue;
+      x0 += len / 2;
+      p.push(sbox(len, 0.08, rowW, shade(c, (i % 2 ? 1 : 0.9) * (0.88 + rnd() * 0.2) * k), [x + x0, y + f * H + nY * off, z + side * ((1 - f) * run + nZ * off)], [side * th, 0, 0]));
+    }
+  }
+  return p;
+}
+
+/**
+ * A gabled roof that reads as a roof from above: overlapping rows of tiles in
+ * varied shades, a dark ridge cap and timber boards on the eaves and gables.
+ * Ridge along X, span `W` along Z, base at `at`.
+ */
+function gableRoof(L: number, W: number, H: number, c: number, at: V3, rows = 5, trim = TIMBER): Part[] {
+  const [x, y, z] = at;
+  const half = W / 2;
+  const s = Math.hypot(half, H);
+  const th = Math.atan2(H, half);
+  const rnd = mulberry32(Math.round(L * 97 + W * 31 + H * 13 + c));
+  const p: Part[] = [prism(L, W, H, shade(c, 0.7), [x, y, z])];
+  // The far slope is painted a little darker, so the ridge reads from the high camera.
+  for (const side of [1, -1]) p.push(...tileRows(L, half, H, c, at, side, rows, side > 0 ? 1 : 0.8, rnd));
+  p.push(sbox(L + 0.4, 0.2, 0.34, shade(c, 0.5), [x, y + H + 0.1, z]));
+  for (const side of [1, -1]) p.push(sbox(L + 0.34, 0.12, 0.1, trim, [x, y - 0.12 * H, z + side * (1.12 * half + 0.03)]));
+  // Barge boards up the gable ends.
+  for (const ex of [-1, 1]) {
+    for (const side of [1, -1]) {
+      p.push(sbox(0.12, 0.12, s * 1.12, trim, [x + ex * (L / 2 + 0.16), y + H / 2 + 0.06, z + side * half * 0.46], [side * th, 0, 0]));
+    }
+  }
+  return p;
+}
+
+/** A lean-to roof: one slope of tiles falling toward +Z (side = 1) or −Z. `at` is [x, eave height, z of the high edge]. */
+function shedRoof(L: number, run: number, H: number, c: number, at: V3, side: number, rows = 3): Part[] {
+  const [x, y, z] = at;
+  const rnd = mulberry32(Math.round(L * 53 + run * 17 + c));
+  const th = Math.atan2(H, run);
+  const s = Math.hypot(run, H);
+  return [
+    sbox(L, 0.12, s, shade(c, 0.7), [x, y + H / 2 - 0.04, z + side * run / 2], [side * th, 0, 0]),
+    ...tileRows(L, run, H, c, [x, y, z], side, rows, 1, rnd),
+    sbox(L + 0.34, 0.12, 0.1, TIMBER, [x, y - 0.12 * H, z + side * (1.12 * run + 0.03)]),
+  ];
+}
+
+/** A conical roof in bands of two shades, with a finial: round towers. */
+function bandCone(r: number, h: number, seg: number, c: number, at: V3, bands = 4, finial = 0xf2c230, turn = 0): Part[] {
+  const [x, y, z] = at;
+  const p: Part[] = [];
+  for (let i = 0; i < bands; i++) {
+    const r0 = r * (1 - i / bands) + 0.04, r1 = r * (1 - (i + 1) / bands);
+    p.push(cyl(i === bands - 1 ? 0.001 : r1 + 0.04, r0, h / bands + 0.02, seg, i % 2 ? c : shade(c, 0.84), [x, y + (i + 0.5) * (h / bands), z], [0, turn, 0]));
+  }
+  p.push(cyl(0.05, 0.05, 0.5, 5, finial, [x, y + h + 0.2, z]), ball(0.12, finial, [x, y + h + 0.48, z]));
+  return p;
+}
+
+interface FacadeOpts {
+  /** Timber framing colour (none: plain wall). */
+  timber?: number;
+  windows?: number[];
+  winY?: number;
+  /** Door at this x. */
+  door?: number;
+  doorW?: number;
+  shutter?: number;
+  flowers?: boolean;
+}
+
+/** Dress one wall face: it spans x −w/2…w/2 and y0…y1 at z = 0, facing +Z. */
+function facade(w: number, y0: number, y1: number, o: FacadeOpts): Part[] {
+  const p: Part[] = [];
+  const t = o.timber;
+  const h = y1 - y0;
+  if (t !== undefined) {
+    const n = Math.max(2, Math.round(w / 1.3));
+    for (let i = 0; i <= n; i++) {
+      const x = -w / 2 + (i * w) / n;
+      if (o.door !== undefined && Math.abs(x - o.door) < (o.doorW ?? 1) / 2 + 0.1) continue;
+      p.push(sbox(0.14, h, 0.08, t, [x, y0 + h / 2, 0.04]));
+    }
+    p.push(sbox(w + 0.1, 0.16, 0.1, t, [0, y1 - 0.08, 0.05]), sbox(w + 0.1, 0.12, 0.08, t, [0, y0 + h * 0.48, 0.04]));
+    // Cross braces in the end panels.
+    const pw = w / n;
+    const bl = Math.hypot(pw, h * 0.48);
+    const ba = Math.atan2(h * 0.48, pw);
+    for (const sx of [-1, 1]) {
+      const cx = sx * (w / 2 - pw / 2);
+      if (o.door !== undefined && Math.abs(cx - o.door) < (o.doorW ?? 1) / 2 + pw / 2) continue;
+      p.push(sbox(bl, 0.1, 0.07, t, [cx, y0 + h * 0.24, 0.035], [0, 0, sx * ba]));
+    }
+  }
+  const wy = o.winY ?? y0 + h * 0.62;
+  for (const x of o.windows ?? []) {
+    p.push(
+      sbox(0.72, 0.66, 0.06, TIMBER, [x, wy, 0.06]),
+      glow(sbox(0.56, 0.5, 0.06, GLASS, [x, wy, 0.09]), 2),
+      sbox(0.05, 0.5, 0.05, TIMBER, [x, wy, 0.12]),
+      sbox(0.56, 0.05, 0.05, TIMBER, [x, wy, 0.12]),
+    );
+    if (o.shutter !== undefined) p.push(sbox(0.26, 0.62, 0.05, o.shutter, [x - 0.52, wy, 0.07]), sbox(0.26, 0.62, 0.05, o.shutter, [x + 0.52, wy, 0.07]));
+    if (o.flowers) {
+      p.push(sbox(0.74, 0.16, 0.2, 0x6b4a2a, [x, wy - 0.42, 0.14]));
+      for (let i = 0; i < 4; i++) p.push(ball(0.08, [0xd94b3b, 0xf2c94c, 0xe86aa8, 0x4f9a3a][i], [x - 0.27 + i * 0.18, wy - 0.3, 0.16 + (i % 2) * 0.04]));
+    }
+  }
+  if (o.door !== undefined) {
+    const dw = o.doorW ?? 1;
+    const dh = Math.min(h - 0.2, 1.55);
+    p.push(
+      sbox(dw + 0.24, dh + 0.14, 0.1, shade(STONE, 0.85), [o.door, y0 + (dh + 0.14) / 2, 0.03]),
+      sbox(dw, dh, 0.1, 0x6b4423, [o.door, y0 + dh / 2, 0.07]),
+      cyl(dw / 2, dw / 2, 0.1, 10, 0x6b4423, [o.door, y0 + dh, 0.07], [PI / 2, 0, 0]),
+      sbox(0.06, dh, 0.04, 0x4a3020, [o.door, y0 + dh / 2, 0.13]),
+      ball(0.05, 0xf2c230, [o.door + dw * 0.3, y0 + dh * 0.5, 0.15]),
+      sbox(dw + 0.5, 0.14, 0.4, shade(STONE, 0.9), [o.door, 0.07, 0.25]),
+    );
+  }
+  return p;
+}
+
+/** A stone chimney with a cap. */
+function chimney(x: number, y: number, z: number, h: number): Part[] {
+  return [
+    box(0.62, h, 0.62, shade(STONE, 0.9), [x, y + h / 2, z]),
+    sbox(0.76, 0.14, 0.76, shade(STONE, 0.7), [x, y + h, z]),
+    sbox(0.4, 0.06, 0.4, 0x1e1a18, [x, y + h + 0.08, z]),
+  ];
+}
+
+/**
+ * A cottage-style building: stone plinth, walls (half-timbered or plain), a
+ * shingled gable roof and dressed faces. `front` faces the camera (+Z).
+ */
+function cottage(o: {
+  w: number; d: number; h: number; wall: number; roof: number; roofH: number;
+  rows?: number; plinth?: number; front?: FacadeOpts; back?: FacadeOpts; sides?: FacadeOpts; gable?: number;
+}): Part[] {
+  const { w, d, h } = o;
+  const base = 0.4;
+  const p: Part[] = [
+    box(w + 0.24, base, d + 0.24, o.plinth ?? shade(STONE, 0.88), [0, base / 2, 0]),
+    box(w, h - base + 0.05, d, o.wall, [0, base + (h - base) / 2, 0]),
+    // Gable walls under the roof.
+    prism(w, d, o.roofH * 0.92, o.gable ?? o.wall, [0, h, 0]),
+  ];
+  p.push(...gableRoof(w + 0.5, d + 0.7, o.roofH, o.roof, [0, h - 0.02, 0], o.rows ?? 5));
+  if (o.front) p.push(...placed(facade(w, base, h, o.front), 0, 0, d / 2));
+  if (o.back) p.push(...placed(facade(w, base, h, o.back), PI, 0, -d / 2));
+  if (o.sides) {
+    p.push(...placed(facade(d, base, h, o.sides), PI / 2, w / 2, 0), ...placed(facade(d, base, h, o.sides), -PI / 2, -w / 2, 0));
+  }
+  return p;
+}
+
 export function keepGeo(lv: number): THREE.BufferGeometry {
   return cached('keep' + lv, () => {
     const st = lv >= 5 ? 0xd8d2c6 : 0xcfc7b8, sd = lv >= 5 ? 0xb4ac9c : 0xada595;
     const roof = lv >= 8 ? 0xe0b030 : lv >= 5 ? 0x5a3db8 : 0x3d63b8, wood = 0x5a3d26;
     const h = 3 + Math.min(lv, 6) * 0.5;
     const p: Part[] = [box(6.8, 0.6, 6.8, sd, [0, 0.3, 0]), box(6.2, h, 6.2, st, [0, h / 2, 0])];
+    // Stone courses, and a ledge under the battlements.
+    for (const y of [h * 0.36, h * 0.7]) p.push(sbox(6.26, 0.07, 6.26, sd, [0, y, 0]));
+    p.push(sbox(6.5, 0.24, 6.5, sd, [0, h - 0.12, 0]));
+    for (let i = 0; i < 9; i++) {
+      const a = -2.8 + i * 0.7;
+      p.push(sbox(0.16, 0.22, 0.2, sd, [a, h - 0.35, 3.18]), sbox(0.16, 0.22, 0.2, sd, [a, h - 0.35, -3.18]));
+    }
     for (let i = 0; i < 5; i++) {
       const a = -2.5 + i * 1.25;
       p.push(
@@ -1310,15 +1547,33 @@ export function keepGeo(lv: number): THREE.BufferGeometry {
         p.push(
           cyl(0.95, 1.08, th, 8, st, [sx * 3.1, th / 2, sz * 3.1]),
           cyl(1.12, 1.12, 0.3, 8, sd, [sx * 3.1, th + 0.15, sz * 3.1]),
-          cone(1.25, 1.7, 8, roof, [sx * 3.1, th + 1.15, sz * 3.1]),
+          ...bandCone(1.3, 1.9, 10, roof, [sx * 3.1, th + 0.3, sz * 3.1], 4),
           glow(box(0.22, 0.4, 0.06, 0xffd27a, [sx * 3.1, th * 0.6, sz * 3.1 + sz * 1.0]), 2),
         );
+        // Arrow slits facing out.
+        for (const a of [sx > 0 ? PI / 2 : -PI / 2, sz > 0 ? 0 : PI]) {
+          p.push(sbox(0.12, 0.6, 0.08, 0x2a2420, [sx * 3.1 + Math.sin(a) * 1.0, th * 0.35, sz * 3.1 + Math.cos(a) * 1.0], [0, a, 0]));
+        }
         if (lv >= 4) p.push(cyl(1.14, 1.14, 0.12, 8, 0xf2c230, [sx * 3.1, th + 0.36, sz * 3.1]));
         if (lv >= 6) p.push(cyl(0.03, 0.03, 1.2, 4, 0x5a3d26, [sx * 3.1, th + 2.4, sz * 3.1]), box(0.6, 0.35, 0.03, 0x2d63c8, [sx * 3.1 + 0.3, th + 2.75, sz * 3.1]));
       }
     // gate (north, toward the plaza) and door + banners (south, toward the camera)
     p.push(box(1.8, 2.3, 0.2, wood, [0, 1.15, -3.15]), box(2.1, 0.25, 0.25, sd, [0, 2.4, -3.15]));
-    p.push(box(1.4, 1.9, 0.2, wood, [0, 0.95, 3.15]));
+    p.push(
+      sbox(1.8, 2.0, 0.16, sd, [0, 1.0, 3.12]),
+      cyl(0.9, 0.9, 0.16, 12, sd, [0, 1.7, 3.12], [PI / 2, 0, 0]),
+      box(1.4, 1.7, 0.2, wood, [0, 0.85, 3.15]),
+      cyl(0.7, 0.7, 0.2, 12, wood, [0, 1.7, 3.15], [PI / 2, 0, 0]),
+      sbox(0.06, 2.3, 0.05, 0x3a2a1a, [0, 1.15, 3.27]),
+    );
+    // The village crest over the door.
+    if (lv >= 2) {
+      p.push(
+        cyl(0.42, 0.42, 0.1, 14, 0x2d63c8, [0, h - 1.1, 3.16], [PI / 2, 0, 0]),
+        tor(0.4, 0.05, 0xf2c230, [0, h - 1.1, 3.2]),
+        cone(0.16, 0.32, 5, 0xf2c230, [0, h - 1.1, 3.24], [PI / 2, 0, 0]),
+      );
+    }
     p.push(box(0.8, 1.6, 0.06, 0x2d63c8, [-1.9, h - 1.2, 3.13]), box(0.8, 1.6, 0.06, 0x2d63c8, [1.9, h - 1.2, 3.13]));
     p.push(box(0.3, 0.3, 0.07, 0xf2c94c, [-1.9, h - 1.0, 3.16]), box(0.3, 0.3, 0.07, 0xf2c94c, [1.9, h - 1.0, 3.16]));
     p.push(glow(box(0.4, 0.55, 0.06, 0xffd27a, [-1.0, h * 0.55, -3.13]), 2), glow(box(0.4, 0.55, 0.06, 0xffd27a, [1.0, h * 0.55, -3.13]), 2));
@@ -1326,7 +1581,8 @@ export function keepGeo(lv: number): THREE.BufferGeometry {
       const dh = 2 + (Math.min(lv, 6) - 2) * 0.8;
       p.push(box(3.2, dh, 3.2, st, [0, h + dh / 2, 0]));
       p.push(glow(box(0.5, 0.7, 0.1, 0xffd27a, [0, h + dh * 0.5, 1.61]), 2));
-      p.push(cone(2.6, 2.2, 4, roof, [0, h + dh + 1.1, 0], [0, PI / 4, 0]));
+      p.push(sbox(3.34, 0.18, 3.34, sd, [0, h + dh - 0.05, 0]));
+      p.push(...bandCone(2.6, 2.2, 4, roof, [0, h + dh, 0], 5, 0xf2c230, PI / 4));
       const top = h + dh + 2.2;
       if (lv >= 3 && lv < 7) {
         p.push(cyl(0.06, 0.06, 1.6, 5, 0x6b4a2a, [0, top + 0.6, 0]), box(1.0, 0.6, 0.05, 0xc23b3b, [0.52, top + 1.1, 0]));
@@ -1372,105 +1628,236 @@ export const marketGeo = () =>
     return p;
   });
 
+/** A barrel, standing. */
+const barrel = (x: number, z: number, c = 0x8b5a2b, h = 0.7): Part[] => [
+  cyl(0.28, 0.25, h, 10, c, [x, h / 2, z]),
+  cyl(0.29, 0.29, 0.05, 10, 0x3a3a40, [x, h * 0.25, z]),
+  cyl(0.29, 0.29, 0.05, 10, 0x3a3a40, [x, h * 0.75, z]),
+];
+/** A crate. */
+const crate = (x: number, z: number, s = 0.55, y = 0): Part[] => [
+  sbox(s, s, s, 0xb07a40, [x, y + s / 2, z]),
+  sbox(s + 0.02, 0.07, s + 0.02, 0x7a5232, [x, y + s - 0.04, z]),
+  sbox(s + 0.02, 0.07, s + 0.02, 0x7a5232, [x, y + 0.04, z]),
+];
+/** A sign on an iron bracket, sticking out sideways (dir ±1) from a side wall at `xw`; the board faces the camera. */
+const hangSign = (xw: number, dir: number, y: number, z: number, board: number, emblem: Part[]): Part[] => [
+  sbox(0.95, 0.07, 0.07, 0x3a3a40, [xw + dir * 0.47, y, z]),
+  sbox(0.03, 0.18, 0.03, 0x3a3a40, [xw + dir * 0.3, y - 0.12, z]),
+  sbox(0.03, 0.18, 0.03, 0x3a3a40, [xw + dir * 0.82, y - 0.12, z]),
+  sbox(0.7, 0.5, 0.07, board, [xw + dir * 0.56, y - 0.46, z]),
+  ...emblem,
+];
+
 export const smithGeo = () =>
-  cached('smith', () => [
-    box(4, 2.2, 3, 0x8d8478, [0, 1.1, 0]),
-    box(4.1, 0.3, 3.1, 0x6f675c, [0, 0.15, 0]),
-    prism(4.4, 3.4, 1.4, 0x7a3b2a, [0, 2.2, 0]),
-    box(0.7, 2.0, 0.7, 0x6f675c, [1.3, 3.2, -0.6]),
-    box(1.0, 1.5, 0.1, 0x4a3426, [-0.6, 0.75, 1.52]),
-    glow(box(0.8, 0.6, 0.1, 0xff8a3a, [1.0, 1.1, 1.52]), 0.8),
-    box(0.5, 0.4, 0.3, 0x3a3a40, [-2.6, 0.2, 0.8]),
-    box(0.7, 0.18, 0.32, 0x45454c, [-2.6, 0.5, 0.8]),
-    box(0.5, 0.06, 0.06, 0xd5dce4, [-2.6, 0.62, 0.8]),
-  ]);
+  cached('smith', () => {
+    const p = cottage({
+      w: 3.8, d: 2.8, h: 2.2, wall: 0x8d8478, gable: 0x7d756a, roof: 0xb5523a, roofH: 1.4,
+      front: { door: -0.9, windows: [1.0], shutter: 0x6b4423 },
+      back: { windows: [-0.9, 0.9], shutter: 0x6b4423 },
+    });
+    // Stone courses on the walls.
+    for (const y of [0.95, 1.6]) p.push(sbox(3.84, 0.07, 2.84, 0x7d756a, [0, y, 0]));
+    p.push(...chimney(1.15, 2.6, -0.55, 2.2));
+    // The forge: a glowing hearth under a hood, built onto the east wall.
+    p.push(
+      box(1.0, 0.8, 1.4, 0x6f675c, [2.35, 0.4, 0.3]),
+      glow(sbox(0.7, 0.12, 1.0, 0xff7a2a, [2.35, 0.82, 0.3]), 1),
+      glow(ball(0.12, 0xffb43a, [2.3, 0.92, 0.1]), 1),
+      glow(ball(0.1, 0xffd27a, [2.42, 0.9, 0.5]), 1),
+      cyl(0.25, 0.55, 0.6, 4, 0x5c554c, [2.35, 2.0, 0.3], [0, PI / 4, 0]),
+      sbox(0.3, 0.9, 0.3, 0x5c554c, [2.35, 2.7, 0.3]),
+      cyl(0.07, 0.07, 1.75, 5, TIMBER, [2.95, 0.87, -0.55]),
+      cyl(0.07, 0.07, 1.75, 5, TIMBER, [2.95, 0.87, 1.15]),
+      ...placed(shedRoof(2.0, 1.15, 0.45, 0xb5523a, [0, 1.75, 0], 1, 3), PI / 2, 1.9, 0.3),
+    );
+    // Anvil on a stump, a quench barrel, a rack of blades.
+    p.push(
+      cyl(0.3, 0.34, 0.45, 8, 0x7a5232, [-2.5, 0.22, 0.9]),
+      sbox(0.32, 0.18, 0.26, 0x3a3a40, [-2.5, 0.55, 0.9]),
+      sbox(0.6, 0.16, 0.3, 0x45454c, [-2.5, 0.72, 0.9]),
+      cone(0.1, 0.3, 6, 0x45454c, [-2.15, 0.72, 0.9], [0, 0, -PI / 2]),
+      ...barrel(-2.5, -0.3, 0x7a5232, 0.6),
+      cyl(0.24, 0.24, 0.03, 10, 0x4a7ab8, [-2.5, 0.58, -0.3]),
+      sbox(1.4, 0.08, 0.1, 0x6b4a2a, [0.3, 1.1, 1.62]),
+      ...[-0.15, 0.15, 0.45, 0.75].map((x) => sbox(0.06, 0.9, 0.03, 0xd5dce4, [x, 0.75, 1.62])),
+      ...hangSign(-1.9, -1, 2.0, 1.0, 0xd8b27a, [sbox(0.3, 0.12, 0.05, 0x3a3a40, [-2.46, 1.62, 1.05]), sbox(0.06, 0.28, 0.05, 0x6b4a2a, [-2.46, 1.44, 1.05])]),
+    );
+    return p;
+  });
 
 export const barracksGeo = () =>
   cached('barracks', () => {
-    const p: Part[] = [
-      box(4.6, 2, 4, 0x9b7653, [0, 1, 0]),
-      box(4.7, 0.3, 4.1, 0x7d5f42, [0, 0.15, 0]),
-      prism(5.0, 4.5, 1.6, 0x4f6ea8, [0, 2, 0]),
-      box(1.1, 1.5, 0.1, 0x5a3d26, [0, 0.75, -2.03]),
-      box(1.1, 1.5, 0.1, 0x5a3d26, [0, 0.75, 2.03]),
-    ];
-    for (const x of [-1.5, 1.5]) p.push(glow(box(0.6, 0.5, 0.1, 0xffd27a, [x, 1.25, 2.03]), 2), glow(box(0.6, 0.5, 0.1, 0xffd27a, [x, 1.25, -2.03]), 2));
-    p.push(cyl(0.06, 0.06, 3.2, 5, 0x6b4a2a, [2.6, 1.6, -1.6]), box(0.9, 0.55, 0.04, 0x2d63c8, [3.07, 2.85, -1.6]));
+    const blue = 0x2d63c8;
+    const p = cottage({
+      w: 4.4, d: 3.6, h: 2.1, wall: PLASTER, roof: 0x4f6ea8, roofH: 1.6, rows: 6,
+      front: { timber: TIMBER, door: 0, doorW: 1.1, windows: [-1.45, 1.45], shutter: blue },
+      back: { timber: TIMBER, door: 0, doorW: 1.1, windows: [-1.45, 1.45], shutter: blue },
+      sides: { timber: TIMBER, windows: [0], shutter: blue },
+    });
+    // The garrison's shield over the door, and banners either side.
     p.push(
-      box(1.2, 0.1, 0.1, 0x6b4a2a, [-1.4, 1.0, -2.4]),
-      box(0.05, 1.4, 0.05, 0xc9d1d9, [-1.7, 0.9, -2.45]),
-      box(0.05, 1.4, 0.05, 0xc9d1d9, [-1.4, 0.9, -2.45]),
-      box(0.05, 1.4, 0.05, 0xc9d1d9, [-1.1, 0.9, -2.45]),
+      cyl(0.32, 0.32, 0.08, 12, blue, [0, 2.0, 1.86], [PI / 2, 0, 0]),
+      tor(0.3, 0.04, 0xf2c230, [0, 2.0, 1.9], [0, 0, 0]),
+      ball(0.08, 0xf2c230, [0, 2.0, 1.92]),
+    );
+    for (const x of [-0.85, 0.85]) {
+      p.push(sbox(0.5, 0.06, 0.06, TIMBER, [x, 1.95, 1.9]), sbox(0.42, 0.9, 0.04, blue, [x, 1.45, 1.9]), sbox(0.42, 0.1, 0.05, 0xf2c230, [x, 1.05, 1.91]));
+    }
+    // A stone watchtower at the back corner, flying the flag.
+    const tx = -1.75, tz = -1.35, tH = 4.3;
+    p.push(box(1.4, tH, 1.4, STONE, [tx, tH / 2, tz]), sbox(1.56, 0.2, 1.56, shade(STONE, 0.8), [tx, tH, tz]));
+    for (let i = 0; i < 3; i++) {
+      const a = -0.5 + i * 0.5;
+      p.push(sbox(0.3, 0.34, 0.24, STONE, [tx + a, tH + 0.27, tz + 0.66]), sbox(0.3, 0.34, 0.24, STONE, [tx + a, tH + 0.27, tz - 0.66]));
+      p.push(sbox(0.24, 0.34, 0.3, STONE, [tx + 0.66, tH + 0.27, tz + a]), sbox(0.24, 0.34, 0.3, STONE, [tx - 0.66, tH + 0.27, tz + a]));
+    }
+    p.push(sbox(0.14, 0.6, 0.08, 0x2a2420, [tx, tH - 1.0, tz + 0.71]), sbox(0.08, 0.6, 0.14, 0x2a2420, [tx - 0.71, tH - 1.0, tz]));
+    p.push(cyl(0.05, 0.05, 1.8, 5, 0x6b4a2a, [tx, tH + 0.9, tz]), sbox(0.9, 0.55, 0.04, blue, [tx + 0.47, tH + 1.5, tz]), sbox(0.3, 0.3, 0.05, 0xf2c230, [tx + 0.47, tH + 1.5, tz + 0.03]));
+    // A weapon rack and a training dummy.
+    p.push(sbox(1.3, 0.1, 0.1, 0x6b4a2a, [-1.4, 1.0, -2.35]), sbox(1.3, 0.1, 0.1, 0x6b4a2a, [-1.4, 0.3, -2.35]));
+    p.push(...crate(1.5, -2.3), ...crate(2.05, -2.35, 0.45), ...crate(1.6, -2.3, 0.4, 0.55), ...barrel(-2.65, 1.3));
+    p.push(...chimney(0, 2.9, -1.0, 1.4));
+    for (const x of [-1.85, -1.55, -1.25, -0.95]) p.push(sbox(0.04, 1.5, 0.04, 0x8b6a4a, [x, 0.9, -2.4]), cone(0.05, 0.16, 4, 0xc9d1d9, [x, 1.72, -2.4]));
+    p.push(
+      cyl(0.06, 0.06, 1.3, 5, 0x7a5232, [2.75, 0.65, 1.5]),
+      sbox(0.9, 0.08, 0.08, 0x7a5232, [2.75, 1.0, 1.5]),
+      sph(0.26, 8, 6, 0xd8b45a, [2.75, 0.95, 1.5], ZERO, [1, 1.3, 0.8]),
+      ball(0.17, 0xc8a050, [2.75, 1.45, 1.5]),
     );
     return p;
   });
 
 export const rangeGeo = () =>
   cached('range', () => {
-    const p: Part[] = [box(4.6, 0.25, 4, 0x8b6a4a, [0, 0.12, 0]), prism(5.0, 4.4, 1.5, 0x3f7a3a, [0, 2.3, 0])];
-    for (const x of [-2.1, 2.1]) for (const z of [-1.8, 1.8]) p.push(cyl(0.12, 0.12, 2.3, 6, 0x7a5232, [x, 1.15, z]));
+    const green = 0x3f7a3a;
+    const p: Part[] = [box(4.6, 0.25, 4, 0x8b6a4a, [0, 0.12, 0])];
+    for (let i = 0; i < 6; i++) p.push(sbox(4.5, 0.03, 0.06, 0x6b4a2a, [0, 0.26, -1.6 + i * 0.64]));
+    for (const x of [-2.1, 0, 2.1]) for (const z of [-1.75, 1.75]) p.push(cyl(0.12, 0.13, 2.3, 6, 0x7a5232, [x, 1.15, z]));
+    p.push(sbox(4.5, 0.18, 0.18, TIMBER, [0, 2.3, 1.75]), sbox(4.5, 0.18, 0.18, TIMBER, [0, 2.3, -1.75]));
+    p.push(...gableRoof(5.0, 4.4, 1.4, green, [0, 2.35, 0], 5));
+    // The plank wall at the back (camera side), with bows on pegs and a green pennant.
     p.push(box(4.4, 1.2, 0.15, 0x9b7653, [0, 0.85, 1.9]));
-    for (const x of [-1.2, 0, 1.2]) {
+    for (let i = 0; i < 4; i++) p.push(sbox(4.42, 0.04, 0.17, 0x7d5f42, [0, 0.42 + i * 0.28, 1.9]));
+    for (const x of [-1.4, -0.7]) p.push(tor(0.36, 0.03, 0x7a5232, [x, 1.25, 2.0], [0, 0, PI / 2], PI * 0.9), sbox(0.012, 0.72, 0.012, 0xeeeeee, [x - 0.03, 1.25, 2.0]));
+    p.push(...barrel(1.2, 2.3, 0x7a5232, 0.6));
+    for (let i = 0; i < 5; i++) p.push(sbox(0.03, 0.5, 0.03, 0x8b5a2b, [1.1 + (i % 3) * 0.1, 0.8, 2.25 + (i >> 1) * 0.1], [0.1 * (i - 2), 0, 0]), cone(0.04, 0.1, 4, 0xf0f0e0, [1.1 + (i % 3) * 0.1, 1.07, 2.25 + (i >> 1) * 0.1]));
+    // Targets on straw bales, facing the archers.
+    for (const x of [-1.4, 0, 1.4]) {
       p.push(
-        cyl(0.45, 0.45, 0.1, 10, 0xe8d8b0, [x, 1.0, -2.3], [PI / 2, 0, 0]),
-        cyl(0.3, 0.3, 0.11, 10, 0xd94b3b, [x, 1.0, -2.3], [PI / 2, 0, 0]),
-        cyl(0.12, 0.12, 0.12, 8, 0xe8d8b0, [x, 1.0, -2.3], [PI / 2, 0, 0]),
-        box(0.08, 1.0, 0.08, 0x7a5232, [x, 0.5, -2.2]),
+        box(0.9, 0.45, 0.5, 0xd8b45a, [x, 0.22, -2.5]),
+        cyl(0.48, 0.48, 0.1, 14, 0xf0e4c0, [x, 1.0, -2.45], [PI / 2, 0, 0]),
+        cyl(0.34, 0.34, 0.11, 14, 0xd94b3b, [x, 1.0, -2.45], [PI / 2, 0, 0]),
+        cyl(0.2, 0.2, 0.12, 12, 0xf0e4c0, [x, 1.0, -2.45], [PI / 2, 0, 0]),
+        cyl(0.08, 0.08, 0.13, 8, 0xd94b3b, [x, 1.0, -2.45], [PI / 2, 0, 0]),
+        sbox(0.08, 0.9, 0.08, 0x7a5232, [x, 0.6, -2.35], [0.2, 0, 0]),
       );
     }
-    p.push(box(1.6, 0.08, 0.3, 0x7a5232, [1.2, 1.4, 1.7]), ...[0, 1, 2].map((i) => box(0.04, 0.9, 0.04, 0x8b5a2b, [0.7 + i * 0.4, 1.35, 1.65], [0, 0, 0.2])));
-    p.push(cyl(0.05, 0.05, 3.0, 5, 0x6b4a2a, [-2.6, 1.5, 1.6]), box(0.8, 0.5, 0.04, 0x3f7a3a, [-2.18, 2.7, 1.6]));
+    p.push(cyl(0.05, 0.05, 3.4, 5, 0x6b4a2a, [-2.6, 1.7, 1.6]), sbox(0.8, 0.5, 0.04, green, [-2.18, 3.05, 1.6]));
     return p;
   });
 
 export const academyGeo = () =>
   cached('academy', () => {
-    const st = 0xe0d6c4, sd = 0xbcb2a0, roof = 0x3d63b8;
+    const st = 0xe8dfcc, sd = 0xbcb2a0, roof = 0x3d63b8;
     const p: Part[] = [
       box(5.4, 0.4, 4.2, sd, [0, 0.2, 0]),
       box(5.0, 2.6, 3.6, st, [0, 1.5, 0]),
-      prism(5.4, 4.0, 1.4, roof, [0, 2.8, 0]),
-      cyl(1.1, 1.2, 4.4, 8, st, [0, 2.2, 0.6]),
-      sph(1.15, 8, 6, roof, [0, 4.4, 0.6], ZERO, [1, 0.8, 1]),
-      cyl(0.06, 0.06, 1.0, 5, 0xf2c230, [0, 5.6, 0.6]),
-      glow(oct(0.2, 0x7fe3ff, [0, 6.2, 0.6]), 0.9),
+      sbox(5.08, 0.16, 3.68, sd, [0, 2.75, 0]),
+      sbox(5.08, 0.1, 3.68, sd, [0, 1.0, 0]),
+      prism(5.0, 3.6, 1.35, st, [0, 2.8, 0]),
+      ...gableRoof(5.5, 4.2, 1.4, roof, [0, 2.8, 0], 5, 0xd8c8a0),
+      // The tower and its dome.
+      cyl(1.05, 1.15, 6.0, 10, st, [0, 3.0, 0.6]),
+      cyl(1.2, 1.2, 0.2, 10, sd, [0, 5.95, 0.6]),
+      cyl(1.4, 1.3, 0.18, 12, sd, [0, 4.5, 0.6]),
+      tor(1.36, 0.04, 0xf2c230, [0, 4.85, 0.6], [PI / 2, 0, 0]),
       box(1.2, 1.7, 0.1, 0x5a3d26, [0, 0.85, -1.82]),
     ];
-    for (const x of [-1.9, -1.2, 1.2, 1.9]) p.push(cyl(0.14, 0.16, 2.4, 6, 0xf2ead8, [x, 1.4, -1.95]));
-    for (const x of [-2.0, 2.0]) p.push(glow(box(0.5, 0.8, 0.1, 0xffd27a, [x, 1.6, 1.82]), 2), glow(box(0.5, 0.8, 0.1, 0xffd27a, [x, 1.6, -1.82]), 2));
-    p.push(glow(box(0.35, 0.6, 0.08, 0x9fe8ff, [0, 3.4, 1.72]), 2));
+    const R = 1.18, RH = 1.0;
+    for (let i = 0; i < 5; i++) {
+      const a0 = (i / 5) * (PI / 2), a1 = ((i + 1) / 5) * (PI / 2);
+      p.push(cyl(i === 4 ? 0.001 : Math.cos(a1) * R, Math.cos(a0) * R + 0.02, (Math.sin(a1) - Math.sin(a0)) * RH + 0.02, 10, i % 2 ? roof : shade(roof, 0.84), [0, 6.05 + ((Math.sin(a0) + Math.sin(a1)) / 2) * RH, 0.6]));
+    }
+    p.push(tor(1.18, 0.06, 0xf2c230, [0, 6.07, 0.6], [PI / 2, 0, 0]), cyl(0.06, 0.06, 1.0, 5, 0xf2c230, [0, 7.4, 0.6]), glow(oct(0.22, 0x7fe3ff, [0, 8.0, 0.6]), 0.9));
+    for (const x of [-1.9, -1.2, 1.2, 1.9]) p.push(cyl(0.14, 0.16, 2.4, 8, 0xf2ead8, [x, 1.4, -1.95]), sbox(0.4, 0.14, 0.4, sd, [x, 2.65, -1.95]));
+    // Tall arched windows.
+    for (const [x, z, f] of [[-2.0, 1.82, 1], [2.0, 1.82, 1], [-2.0, -1.82, -1], [2.0, -1.82, -1]] as const) {
+      p.push(sbox(0.66, 1.0, 0.06, sd, [x, 1.55, z]), glow(sbox(0.46, 0.8, 0.06, GLASS, [x, 1.5, z + f * 0.03]), 2), glow(cyl(0.23, 0.23, 0.06, 10, GLASS, [x, 1.9, z + f * 0.03], [PI / 2, 0, 0]), 2));
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * PI * 2 + PI / 4;
+      p.push(glow(sbox(0.3, 0.6, 0.08, 0x9fe8ff, [Math.sin(a) * 1.08, 5.3, 0.6 + Math.cos(a) * 1.08], [0, a, 0]), 2));
+    }
     return p;
   });
 
 export const lumberGeo = () =>
   cached('lumber', () => {
-    const p: Part[] = [box(3.4, 1.7, 2.8, 0x8b5a2b, [0, 0.85, 0]), prism(3.8, 3.3, 1.3, 0x6b3e1f, [0, 1.7, 0])];
-    for (let y = 0.3; y < 1.7; y += 0.4) p.push(box(3.45, 0.06, 2.85, 0x6b4423, [0, y, 0]));
-    p.push(box(0.9, 1.3, 0.1, 0x4a3020, [0, 0.65, -1.42]));
-    for (const [x, y] of [[2.1, 0.18], [2.48, 0.18], [2.86, 0.18], [2.29, 0.5], [2.67, 0.5]] as const)
-      p.push(cyl(0.18, 0.18, 1.8, 7, 0x8b5a2b, [x, y, 0], [PI / 2, 0, 0]));
+    const wood = 0x8b5a2b;
+    const p = cottage({
+      w: 3.2, d: 2.6, h: 1.8, wall: wood, gable: 0x9b6a3b, roof: 0x8a4a2a, roofH: 1.25,
+      front: { windows: [0.8], shutter: 0x4f7a3a, flowers: true },
+      back: { door: 0, doorW: 0.9 },
+    });
+    // Log walls: rounded courses.
+    for (let y = 0.55; y < 1.8; y += 0.3) {
+      p.push(cyl(0.07, 0.07, 3.26, 6, 0x6b4423, [0, y, 1.31], [0, 0, PI / 2]), cyl(0.07, 0.07, 3.26, 6, 0x6b4423, [0, y, -1.31], [0, 0, PI / 2]));
+    }
+    // A log pile, a sawhorse with a log, and an axe in the chopping block.
+    for (const [x, y, z] of [[2.1, 0.18, -0.2], [2.48, 0.18, -0.2], [2.86, 0.18, -0.2], [2.29, 0.5, -0.2], [2.67, 0.5, -0.2], [2.48, 0.82, -0.2]] as const) {
+      p.push(cyl(0.18, 0.18, 1.8, 8, 0x8b5a2b, [x, y, z], [PI / 2, 0, 0]), cyl(0.15, 0.15, 1.81, 8, 0xd8b27a, [x, y, z], [PI / 2, 0, 0]));
+    }
     p.push(
-      cyl(0.3, 0.33, 0.5, 7, 0x7a5232, [-2.2, 0.25, -0.8]),
-      box(0.05, 0.6, 0.05, 0x7a5232, [-2.2, 0.75, -0.8], [0.3, 0, 0]),
-      box(0.05, 0.2, 0.25, 0x9aa0a8, [-2.2, 1.0, -0.72]),
+      cyl(0.07, 0.07, 1.3, 5, TIMBER, [3.15, 0.65, -1.15]),
+      cyl(0.07, 0.07, 1.3, 5, TIMBER, [3.15, 0.65, 0.75]),
+      ...placed(shedRoof(2.2, 1.6, 0.45, 0x8a4a2a, [0, 1.3, 0], 1, 3), PI / 2, 1.6, -0.2),
+    );
+    p.push(
+      sbox(0.06, 0.7, 0.06, 0x6b4423, [-2.0, 0.32, 1.0], [0, 0, 0.35]),
+      sbox(0.06, 0.7, 0.06, 0x6b4423, [-2.0, 0.32, 1.0], [0, 0, -0.35]),
+      sbox(0.06, 0.7, 0.06, 0x6b4423, [-2.0, 0.32, 1.6], [0, 0, 0.35]),
+      sbox(0.06, 0.7, 0.06, 0x6b4423, [-2.0, 0.32, 1.6], [0, 0, -0.35]),
+      cyl(0.16, 0.16, 1.3, 8, 0x8b5a2b, [-2.0, 0.72, 1.3], [PI / 2, 0, 0]),
+      cyl(0.3, 0.33, 0.5, 8, 0x7a5232, [-2.2, 0.25, -0.8]),
+      cyl(0.27, 0.27, 0.02, 8, 0xd8b27a, [-2.2, 0.51, -0.8]),
+      sbox(0.05, 0.6, 0.05, 0x7a5232, [-2.2, 0.75, -0.8], [0.3, 0, 0]),
+      sbox(0.05, 0.2, 0.25, 0x9aa0a8, [-2.2, 1.0, -0.72]),
     );
     return p;
   });
 
 export const lodgeGeo = () =>
   cached('lodge', () => {
-    const p: Part[] = [
-      box(3.4, 1.8, 2.8, 0x9a958c, [0, 0.9, 0]),
-      box(3.5, 0.3, 2.9, 0x7d786f, [0, 0.15, 0]),
-      prism(3.8, 3.3, 1.3, 0x55606e, [0, 1.8, 0]),
-      box(0.9, 1.3, 0.1, 0x4a3020, [0, 0.65, -1.42]),
-      glow(box(0.5, 0.4, 0.1, 0xffd27a, [1.0, 1.1, -1.42]), 2),
-      box(1.1, 0.5, 0.7, 0x6b4a2a, [-2.4, 0.55, -0.4]),
+    const p = cottage({
+      w: 3.2, d: 2.6, h: 1.9, wall: 0x9a958c, gable: PLASTER, roof: 0x5d6a7a, roofH: 1.3,
+      front: { windows: [-0.8, 0.8], shutter: 0x8a3b2e },
+      back: { door: 0, doorW: 0.9, windows: [1.0] },
+    });
+    for (const y of [0.9, 1.45]) p.push(sbox(3.24, 0.06, 2.64, 0x7d786f, [0, y, 0]));
+    p.push(...chimney(-0.9, 2.4, -0.4, 1.7));
+    // An ore cart on rails, a lantern, picks against the wall.
+    p.push(
+      sbox(1.1, 0.5, 0.7, 0x6b4a2a, [-2.4, 0.55, -0.4]),
+      sbox(1.14, 0.06, 0.74, 0x3a3a40, [-2.4, 0.78, -0.4]),
       dod(0.2, 0x9ea4aa, [-2.6, 0.9, -0.4]),
       dod(0.18, 0xf4c430, [-2.25, 0.88, -0.3]),
       dod(0.2, 0x8b9198, [-2.4, 0.92, -0.55]),
-    ];
+      sbox(2.4, 0.04, 0.06, 0x555555, [-2.4, 0.03, -0.1]),
+      sbox(2.4, 0.04, 0.06, 0x555555, [-2.4, 0.03, -0.7]),
+      sbox(0.05, 1.0, 0.05, 0x7a5232, [1.75, 0.6, 0.9], [0, 0, -0.2]),
+      sbox(0.5, 0.06, 0.06, 0x8f969e, [1.85, 1.08, 0.9], [0, 0, -0.2]),
+      sbox(0.05, 1.0, 0.05, 0x7a5232, [1.75, 0.6, 0.5], [0, 0, -0.25]),
+      sbox(0.22, 0.3, 0.06, 0x8f969e, [1.86, 0.18, 0.5]),
+      sbox(0.08, 0.5, 0.08, 0x3a3a40, [-1.75, 1.75, 1.35]),
+      glow(sbox(0.2, 0.26, 0.2, 0xffd27a, [-1.75, 1.42, 1.35]), 2),
+    );
     for (const x of [-2.75, -2.05]) for (const z of [-0.78, -0.02]) p.push(cyl(0.2, 0.2, 0.1, 8, 0x333333, [x, 0.22, z], [PI / 2, 0, 0]));
+    p.push(
+      cyl(0.07, 0.07, 1.4, 5, TIMBER, [-3.1, 0.7, -1.2]),
+      cyl(0.07, 0.07, 1.4, 5, TIMBER, [-3.1, 0.7, 0.4]),
+      ...placed(shedRoof(2.0, 1.5, 0.45, 0x5d6a7a, [0, 1.4, 0], 1, 3), -PI / 2, -1.6, -0.4),
+    );
     return p;
   });
 
