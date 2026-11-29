@@ -87,6 +87,11 @@ let wAmount = 0;
 const wPos = new Float32Array(W_N * 3);
 const wVel = new Float32Array(W_N * 3);
 const focus = { x: 0, z: 0 };
+const _off = new THREE.Vector3();
+const _lx = new THREE.Vector3();
+const _ly = new THREE.Vector3();
+const _lz = new THREE.Vector3();
+const _t = new THREE.Vector3();
 
 function seedWeather(): void {
   for (let i = 0; i < W_N; i++) {
@@ -239,14 +244,30 @@ export const Env = {
     return p;
   },
 
-  /** Keep the shadow frustum centred on what the camera sees. */
+  /**
+   * Keep the shadow frustum centred on what the camera sees. The centre moves in whole shadow-map
+   * texels (measured across the light), or every shadow edge shimmers and crawls as the hero walks.
+   */
   focus(x: number, z: number): void {
     focus.x = x;
     focus.z = z;
     if (!sun) return;
     const n = night;
-    sun.position.set(x + 14 - n * 22, 30 - n * 6, z + 10);
-    sun.target.position.set(x, 0, z);
+    _off.set(14 - n * 22, 30 - n * 6, 10);
+    // The shadow camera's own axes, as Matrix4.lookAt builds them.
+    _lz.copy(_off).normalize();
+    _lx.crossVectors(sun.shadow.camera.up, _lz).normalize();
+    _ly.crossVectors(_lz, _lx);
+    const sc = sun.shadow.camera;
+    const tx = (sc.right - sc.left) / sun.shadow.mapSize.x;
+    const ty = (sc.top - sc.bottom) / sun.shadow.mapSize.y;
+    _t.set(x, 0, z);
+    const u = Math.round(_t.dot(_lx) / tx) * tx;
+    const v = Math.round(_t.dot(_ly) / ty) * ty;
+    const w = _t.dot(_lz);
+    _t.copy(_lx).multiplyScalar(u).addScaledVector(_ly, v).addScaledVector(_lz, w);
+    sun.target.position.copy(_t);
+    sun.position.copy(_t).add(_off);
   },
 
   update(dt: number, time: number): void {

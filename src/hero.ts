@@ -4,7 +4,7 @@ import { CFG } from './config';
 import { G, type DamageKind, type ResType } from './state';
 import { unitModel, setModelMat, hitPulse, updateLook, itemGeo, ITEM_H, makeMesh, Mat, type UnitModel } from './models';
 import { Input } from './input';
-import { pushOut } from './structures';
+import { pushOutHero } from './structures';
 import { World } from './world';
 import { enemies, wallHop, type Enemy } from './units';
 import { campNear, type Camp } from './camps';
@@ -56,6 +56,9 @@ export let heroHurt = 0;
 let targetFacing = 0;
 let fullShown = false;
 let spinT = 0;
+/** Height of the hero's feet while crossing a wall (eased on the way down). */
+let hopY = 0;
+const HOP_FALL = 30;
 
 export const capacity = (): number => Stat.heroCap();
 export const maxHp = (): number => Stat.heroMaxHp();
@@ -151,6 +154,7 @@ export function respawnHero(): void {
   hero.x = SPAWN.x;
   hero.z = SPAWN.z;
   sinceHit = 99;
+  hopY = 0;
   if (model) {
     model.group.rotation.x = 0;
     model.group.position.set(hero.x, 0, hero.z);
@@ -308,9 +312,12 @@ export function heroUpdate(dt: number): void {
   const mv = stunned ? { x: 0, z: 0 } : Input.move();
   const spd = Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1);
   hero.moving = Math.hypot(mv.x, mv.z) > 0.05;
-  hero.x = clamp(hero.x + mv.x * spd * dt, CFG.map.minX, CFG.map.maxX);
-  hero.z = clamp(hero.z + mv.z * spd * dt, CFG.map.minZ, CFG.map.maxZ);
-  pushOut(hero, hero.r);
+  hero.x += mv.x * spd * dt;
+  hero.z += mv.z * spd * dt;
+  pushOutHero(hero, hero.r);
+  // Clamp last, so no push can ever leave him outside the field.
+  hero.x = clamp(hero.x, CFG.map.minX, CFG.map.maxX);
+  hero.z = clamp(hero.z, CFG.map.minZ, CFG.map.maxZ);
   if (hero.moving) targetFacing = Math.atan2(mv.x, mv.z);
 
   atkT -= dt;
@@ -382,8 +389,10 @@ export function heroUpdate(dt: number): void {
   updateLook(m, dt, hero.slowT > 0 ? 'chill' : G.buffs.warcry > 0 ? 'holy' : null, G.time);
 
   hero.facing = angleLerp(hero.facing, targetFacing, Math.min(1, dt * 14));
-  // Over the top of a standing wall in one bound.
-  const hopY = wallHop(hero.x, hero.z, hero.r);
+  // Over the top of a standing wall in one bound. Up at once (never into the wall), but down like a
+  // quick drop, so stepping off the end of a segment or onto a lower one doesn't snap.
+  const want = wallHop(hero.x, hero.z, hero.r);
+  hopY = want >= hopY ? want : Math.max(want, hopY - dt * HOP_FALL);
   m.group.position.set(hero.x, hopY, hero.z);
   if (halo && haloMat) {
     halo.position.set(hero.x, hopY + 0.05, hero.z);

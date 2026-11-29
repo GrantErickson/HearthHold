@@ -1654,9 +1654,13 @@ export function defenders(): Target[] {
   return _defenders;
 }
 
+const _sep: Enemy[] = [];
+
 function separate(): void {
-  const list = enemies.filter((e) => e.alive && e.climbT <= 0 && e.emergeT <= 0);
-  const blockers: Target[] = [hero, ...soldiers, ...rangers];
+  const list = _sep;
+  list.length = 0;
+  for (const e of enemies) if (e.alive && e.climbT <= 0 && e.emergeT <= 0) list.push(e);
+  const blockers = defenders();
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
@@ -1702,9 +1706,15 @@ function separate(): void {
       }
     }
   }
-  // Separation must never shove anyone through a standing wall.
   for (const a of list) {
-    if (a.flying || a.d.ethereal || !St.segAlive(St.segIndex(a.x))) continue;
+    if (a.flying || a.d.ethereal) continue;
+    // Separation must never shove anyone into a building or off the side of the field: a crowd
+    // pressing on the keep or bunched on a flank would sink in, then snap back out the moment
+    // one of them took a step.
+    a.x = clamp(a.x, MAP.minX, MAP.maxX);
+    St.pushOut(a, a.r);
+    // Nor through a standing wall.
+    if (!St.segAlive(St.segIndex(a.x))) continue;
     const north = W - MAP.wallHalf - a.r;
     const south = W + MAP.wallHalf + a.r;
     if (a.z > north && a.z < W) a.z = north;

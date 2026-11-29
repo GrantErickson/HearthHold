@@ -425,7 +425,7 @@ function botWalk(x: number, z: number, near: number): void {
   const step = Math.min(L - near, Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1) * DT);
   hero.x += nx * step;
   hero.z += nz * step;
-  St.pushOut(hero, hero.r);
+  St.pushOutHero(hero, hero.r);
 }
 
 /** Fight a wave: hold the centre of the wall, run to whatever needs the hero, use abilities. */

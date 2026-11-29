@@ -27,27 +27,124 @@ export interface Collider {
   hw: number;
   hd: number;
 }
+/** The box every unit walks around. Enemies measure their reach to the same box, so it stays as it is. */
 export const colliders: Collider[] = [];
 
-export function addCollider(id: string, x: number, z: number, hw: number, hd: number): void {
+/** Part of a building's footprint, relative to its centre: a box, or a circle of radius `r`. */
+export type Shape = { x?: number; z?: number; hw: number; hd: number } | { x?: number; z?: number; r: number };
+interface Block extends Collider {
+  /** > 0: a circle of this radius (hw and hd are set to it too). */
+  rad: number;
+}
+/**
+ * What the hero bumps into: the building as it is drawn. A round tower is a circle, and the
+ * keep's corner towers, the forge or a log pile stand outside the box that units use.
+ */
+const heroBlocks: Block[] = [];
+
+/** `hero` is the footprint the hero collides with (the box itself when not given). */
+export function addCollider(id: string, x: number, z: number, hw: number, hd: number, hero?: readonly Shape[]): void {
   removeCollider(id);
   colliders.push({ id, x, z, hw, hd });
+  for (const s of hero ?? [{ hw, hd }]) {
+    const rad = 'r' in s ? s.r : 0;
+    heroBlocks.push({ id, x: x + (s.x ?? 0), z: z + (s.z ?? 0), hw: 'r' in s ? rad : s.hw, hd: 'r' in s ? rad : s.hd, rad });
+  }
 }
 export function removeCollider(id: string): void {
-  const i = colliders.findIndex((c) => c.id === id);
-  if (i >= 0) colliders.splice(i, 1);
+  for (const list of [colliders, heroBlocks]) {
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id) list.splice(i, 1);
+  }
+}
+
+/** Overlap smaller than this is touching (a circle just pushed out sits exactly on the edge). */
+const TOUCH = 1e-4;
+
+/** Move a circle (x, z, r) out of one footprint. Returns whether it overlapped. */
+function resolve(e: { x: number; z: number }, r: number, c: Collider, rad: number): boolean {
+  const dx = e.x - c.x;
+  const dz = e.z - c.z;
+  if (rad > 0) {
+    const rr = rad + r;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= (rr - TOUCH) * (rr - TOUCH)) return false;
+    const d = Math.sqrt(d2);
+    if (d < 1e-6) e.z += rr;
+    else {
+      e.x = c.x + (dx / d) * rr;
+      e.z = c.z + (dz / d) * rr;
+    }
+    return true;
+  }
+  const ax = Math.abs(dx);
+  const az = Math.abs(dz);
+  if (ax >= c.hw + r - TOUCH || az >= c.hd + r - TOUCH) return false;
+  if (ax > c.hw && az > c.hd) {
+    // Off a corner: the corner is round, so a circle slides past it instead of snagging and snapping.
+    const cx = ax - c.hw;
+    const cz = az - c.hd;
+    const d2 = cx * cx + cz * cz;
+    if (d2 >= (r - TOUCH) * (r - TOUCH)) return false;
+    const k = r / Math.sqrt(d2);
+    e.x = c.x + Math.sign(dx) * (c.hw + cx * k);
+    e.z = c.z + Math.sign(dz) * (c.hd + cz * k);
+    return true;
+  }
+  // Against a face (or inside): out the shorter way.
+  const px = c.hw + r - ax;
+  const pz = c.hd + r - az;
+  if (px < pz) e.x += px * (dx >= 0 ? 1 : -1);
+  else e.z += pz * (dz >= 0 ? 1 : -1);
+  return true;
 }
 
 /** Push a circle out of all building boxes. */
 export function pushOut(e: { x: number; z: number }, r: number): void {
-  for (const c of colliders) {
-    const dx = e.x - c.x;
-    const dz = e.z - c.z;
-    const px = c.hw + r - Math.abs(dx);
-    const pz = c.hd + r - Math.abs(dz);
-    if (px > 0 && pz > 0) {
-      if (px < pz) e.x += px * (dx >= 0 ? 1 : -1);
-      else e.z += pz * (dz >= 0 ? 1 : -1);
+  for (const c of colliders) resolve(e, r, c, 0);
+}
+
+/** Whether a circle overlaps one footprint (the same test `resolve` makes). */
+function overlaps(x: number, z: number, r: number, c: Collider, rad: number): boolean {
+  const dx = x - c.x;
+  const dz = z - c.z;
+  if (rad > 0) return dx * dx + dz * dz < (rad + r - TOUCH) * (rad + r - TOUCH);
+  const cx = Math.max(0, Math.abs(dx) - c.hw);
+  const cz = Math.max(0, Math.abs(dz) - c.hd);
+  return cx * cx + cz * cz < (r - TOUCH) * (r - TOUCH);
+}
+const heroBlocked = (x: number, z: number, r: number): boolean => heroBlocks.some((b) => overlaps(x, z, r, b, b.rad));
+
+/**
+ * Push the hero out of every building as drawn. Walking into one, a pass or two settles it
+ * (a prop beside its building is a corner like any other).
+ */
+export function pushOutHero(e: { x: number; z: number }, r: number): void {
+  for (let pass = 0; pass < 4; pass++) {
+    let hit = false;
+    for (const b of heroBlocks) if (resolve(e, r, b, b.rad)) hit = true;
+    if (!hit) return;
+  }
+  // Still inside: he was deep in a building (one went up on top of him), and the shortest way out
+  // of one part leads into the next. Step out to the nearest clear spot instead.
+  for (let ring = 1; ring <= 32; ring++) {
+    const d = ring * 0.2;
+    let best = -1;
+    let bestSouth = -Infinity;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const x = e.x + Math.cos(a) * d;
+      const z = e.z + Math.sin(a) * d;
+      if (heroBlocked(x, z, r)) continue;
+      // Of the clear spots this far out, the one most toward the camera: out the front, where he can be seen.
+      if (Math.sin(a) > bestSouth) {
+        bestSouth = Math.sin(a);
+        best = a;
+      }
+    }
+    if (best >= 0) {
+      e.x += Math.cos(best) * d;
+      e.z += Math.sin(best) * d;
+      return;
     }
   }
 }
@@ -250,12 +347,37 @@ function setStructMat(s: Structure, mat: THREE.Material | null): void {
   });
 }
 
+/**
+ * What the hero walks into, measured from the models (between knee and head height):
+ * the parts of each building that stand outside its box. Without these he walks halfway
+ * into the keep's corner towers, through the forge and the log pile.
+ */
+const box = (hw: number, hd: number, x = 0, z = 0): Shape => ({ x, z, hw, hd });
+const round = (r: number, x = 0, z = 0): Shape => ({ x, z, r });
+const KEEP_SHAPE: Shape[] = [box(3.5, 3.5), round(1.1, -3.1, -3.1), round(1.1, 3.1, -3.1), round(1.1, -3.1, 3.1), round(1.1, 3.1, 3.1)];
+// Every prop overlaps its building: a gap narrower than the hero is a slot he could get wedged in.
+const BUILDING_SHAPE: Record<string, Shape[]> = {
+  // The forge under its lean-to roof (east), and the anvil and quench barrel (west).
+  blacksmith: [box(2.1, 1.6), box(0.6, 0.95, 2.45, 0.3), box(0.45, 0.95, -2.45, 0.33)],
+  // Crates and the weapon rack behind, a barrel and the training dummy in front.
+  barracks: [box(2.4, 2.1), box(0.53, 0.28, 1.75, -2.3), box(0.66, 0.2, -1.4, -2.29), round(0.32, -2.65, 1.3), round(0.38, 2.72, 1.5)],
+  // Targets on straw bales behind; a barrel of arrows and the pennant pole in front.
+  range: [box(2.4, 2.1), box(1.9, 0.36, 0, -2.42), round(0.35, 1.2, 2.35), box(0.2, 0.12, -2.55, 1.6)],
+  // The log pile under its shed (east), the sawhorse and chopping block (west).
+  lumber: [box(1.8, 1.5), box(0.74, 1.02, 2.48, -0.2), box(0.25, 0.65, -2.0, 1.3), box(0.4, 0.35, -2.15, -0.8)],
+  // The ore cart under its shed (west).
+  miners: [box(1.8, 1.5), box(0.72, 0.88, -2.48, -0.4)],
+};
+/** Round towers from the stone tower (level 2) up, as drawn. */
+const TOWER_R = 1.42;
+const SPECIAL_R: Record<SpecialKind, number> = { frost: 1.34, mage: 1.34, fire: 1.34, spire: 1.38, ballista: 1.42, cannon: 1.8, aerie: 2.05, roost: 2.4 };
+
 export function initBase(): void {
   const k = new Structure('keep', 'keep', 0, 13, 3.5, 3.5, 1, CFG.keep.hp[0]);
   k.top = keepTop(1);
   S.keep = k;
   setMesh(k, makeMesh(keepGeo(1)), false);
-  addCollider('keep', 0, 13, 3.5, 3.5);
+  addCollider('keep', 0, 13, 3.5, 3.5, KEEP_SHAPE);
 
   const mk = makeMesh(marketGeo());
   mk.position.set(market.x, 0, market.z);
@@ -307,7 +429,7 @@ export function buildTower(slot: Slot, x: number, z: number, lv: number): void {
   t.alive = true;
   t.top = towerTop(lv);
   setMesh(t, makeMesh(towerGeo(lv)), !G.autotest);
-  addCollider(t.id, x, z, 1.2, 1.2);
+  addCollider(t.id, x, z, 1.2, 1.2, lv >= 2 ? [round(TOWER_R)] : undefined);
   G.flags.firstTower = true;
 }
 
@@ -425,7 +547,7 @@ export function buildSpecial(slot: Slot, kind: SpecialKind, x: number, z: number
     g.add(spin);
     t.spin = spin;
   }
-  addCollider(t.id, x, z, size, size);
+  addCollider(t.id, x, z, size, size, [round(SPECIAL_R[kind])]);
 }
 
 export function buildTrap(slot: Slot, kind: TrapKind, x: number, z: number, lv: number): void {
@@ -481,7 +603,7 @@ export function placeBuilding(id: string, geo: THREE.BufferGeometry, x: number, 
   m.position.set(x, 0, z);
   scene.add(m);
   if (!G.autotest) pop(m);
-  addCollider(id, x, z, hw, hd);
+  addCollider(id, x, z, hw, hd, BUILDING_SHAPE[id]);
 }
 
 /** Put a structure into its destroyed state (rubble + rebuild pad), without effects. */
