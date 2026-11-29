@@ -18,7 +18,7 @@ the Capacitor project is the whole repository (no `baseDir`).
 | `ios/App/App/SceneDelegate.swift` | Tells the game when it is a TestFlight install, which turns on the insider tools (below) |
 | `src/native.ts` | In the app only: hides the status bar, keeps the screen on, pauses when the app goes to the background, Android back button (pause / resume, leave from the menu) |
 | `scripts/app-version.mjs` | Writes the version numbers into both projects (below) |
-| `resources/` | `keep.svg` (the drawing), `icon.png` 1024², `splash.png` and `splash-dark.png` 2732² |
+| `resources/` | `keep.svg` (the icon drawing), `splash.svg` (the launch screen), `icon.png` 1024², `splash.png` and `splash-dark.png` 2732² |
 
 The game is the same build as the website (`npm run build`). Asset paths are
 relative, the Lilita One font is bundled (no Google Fonts call), and the app
@@ -60,7 +60,11 @@ middle 1200 px), then:
 npm run icons     # @capacitor/assets: every iOS and Android size, adaptive icons, splashes
 ```
 
-The splash images still show the earlier keep drawing.
+`resources/splash.svg` is the launch screen: the same keep on a floating hill
+with the title. Its edges are the plain background colour `#1a1238`, which is
+also `backgroundColor` in `capacitor.config.json`, so there is no flash of
+another colour between the splash and the game. The title is set in Lilita One,
+so render it in a page that loads the font from `node_modules/@fontsource/lilita-one`.
 
 ## Signing files stay out of the repo
 

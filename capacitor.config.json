@@ -2,7 +2,7 @@
   "appId": "net.micapeak.HearthHold",
   "appName": "HearthHold",
   "webDir": "dist",
-  "backgroundColor": "#1f3a2b",
+  "backgroundColor": "#1a1238",
   "plugins": {
     "StatusBar": {
       "overlaysWebView": true,
@@ -11,7 +11,7 @@
     "SplashScreen": {
       "launchAutoHide": true,
       "launchShowDuration": 600,
-      "backgroundColor": "#1f3a2b",
+      "backgroundColor": "#1a1238",
       "androidScaleType": "CENTER_CROP",
       "splashFullScreen": true,
       "splashImmersive": true

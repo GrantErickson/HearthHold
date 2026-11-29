@@ -17,7 +17,7 @@
     "app:ios": "cap open ios",
     "app:android": "cap open android",
     "version:ci": "node scripts/app-version.mjs --write",
-    "icons": "npx --yes @capacitor/assets@3.0.5 generate --ios --android --iconBackgroundColor \"#1f3a2b\" --iconBackgroundColorDark \"#1f3a2b\" --splashBackgroundColor \"#1f3a2b\" --splashBackgroundColorDark \"#1f3a2b\""
+    "icons": "npx --yes @capacitor/assets@3.0.5 generate --ios --android --iconBackgroundColor \"#1a1238\" --iconBackgroundColorDark \"#1a1238\" --splashBackgroundColor \"#1a1238\" --splashBackgroundColorDark \"#1a1238\""
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
