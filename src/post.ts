@@ -216,6 +216,11 @@ export const Post = {
     if (bloom) bloom.strength = 0.42 + n * 0.28;
   },
 
+  /** Battery saver: skip the bloom (a stack of blur passes every frame). */
+  setSaver(on: boolean): void {
+    if (bloom) bloom.enabled = !on;
+  },
+
   render(renderer: THREE.WebGLRenderer): void {
     if (composer && !failed) {
       try {

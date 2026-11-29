@@ -23,6 +23,7 @@ import type { JumpBase } from './debug';
 import { insiderSource, isInsider, lockInsider, tryInsiderCode, type InsiderSource } from './insider';
 import { Diff, EASY_STREAK, answerHarder, offerEasier } from './difficulty';
 import { Input } from './input';
+import { Power } from './power';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -414,7 +415,7 @@ export const UI = {
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnHow', 'how', 'btnResume',
       'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
-      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay',
+      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver',
     ];
     els = {};
     for (const id of ids) els[id] = $(id);
@@ -440,6 +441,10 @@ export const UI = {
     click('btnResume', h.resume);
     click('btnRestart', h.retry);
     click('btnMenu', h.toMenu);
+    click('btnSaver', () => {
+      Power.setSaver(!Power.saver);
+      UI.refreshSaver();
+    });
     // Volume sliders (sound menu and pause screen). Moving one while muted turns the sound back on; effects play a
     // sample of the new level.
     for (const input of document.querySelectorAll<HTMLInputElement>('input[data-vol]')) {
@@ -526,6 +531,7 @@ export const UI = {
       if (screen === null && (G.phase === 'build' || G.phase === 'wave')) UI.toast(`${Diff.def.icon} ${Diff.def.name} difficulty from now on`);
     });
     UI.refreshSound();
+    UI.refreshSaver();
     UI.refreshMenu();
     initDiffPickers();
     initJumpPanel(h.jump);
@@ -537,6 +543,13 @@ export const UI = {
     els.btnContinue.hidden = !d;
     if (d) setText(els.btnContinue, `Continue — Wave ${d.wavesCleared + 1} · Lv ${d.level}`);
     setText(els.btnPlay, d ? 'New game' : 'Play');
+  },
+
+  refreshSaver(): void {
+    const on = Power.saver;
+    setText(els.btnSaver, on ? 'On' : 'Off');
+    els.btnSaver.setAttribute('aria-pressed', String(on));
+    els.btnSaver.classList.toggle('on', on);
   },
 
   refreshSound(): void {

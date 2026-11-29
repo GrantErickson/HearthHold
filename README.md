@@ -75,7 +75,8 @@ The same game ships as a native app through Capacitor 8, built and signed by
 Capawesome Cloud (no Mac or Android Studio needed). App id
 `net.micapeak.HearthHold`; the home screen shows "HearthHold". The native projects are `ios/` and `android/`;
 `npm run app:sync` builds the game and copies it in. In the app the status bar
-is hidden, the screen stays on, the game pauses when you switch away, and
+is hidden, the screen stays on while you play (on the menus and the pause
+screen it dims and locks as usual), the game pauses when you switch away, and
 Android's back button pauses. Setup, signing, version numbers and publishing:
 [docs/native-app-capawesome.md](docs/native-app-capawesome.md).
 
@@ -90,6 +91,10 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 - **Zoom:** mouse wheel. **Pause:** Esc / P · **Mute:** M. The 🔊 button opens
   a sound menu (mute, Music and Effects volume); the pause menu has the same
   sliders.
+- **Battery saver** (pause menu): 30 fps, fewer pixels and no bloom, for longer
+  play on a phone or laptop. Without it the game still draws no more than about
+  60 frames a second (a 120 Hz screen would otherwise draw twice as many), 30
+  behind the menus, and nothing at all once a paused game has settled.
 
 ## Project layout
 
@@ -104,6 +109,7 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/threats.ts`                                 | Tunnel ambushes, the danger level, alarms and off-screen threat arrows    |
 | `src/camps.ts`                                   | Enemy war camps on the far field: pitching, guards, effects, razing       |
 | `src/post.ts`                                    | Post-processing: ink outlines and bloom                                   |
+| `src/power.ts`                                   | Battery: frame pacing and the battery saver                               |
 | `src/main.ts`                                    | Boot, game loop (sub-stepped for game speed), camera, keys                |
 | `src/hero.ts` / `src/units.ts`                   | Hero; enemies, soldiers, rangers and workers                              |
 | `src/structures.ts`                              | Keep, walls, towers, special towers, traps, market economy, collisions    |

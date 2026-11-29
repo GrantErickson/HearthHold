@@ -120,6 +120,10 @@
             <label class="vol-row"><span>Music</span><input type="range" data-vol="music" min="0" max="100" step="5" /><b data-vol-val="music">80%</b></label>
             <label class="vol-row"><span>Effects</span><input type="range" data-vol="sfx" min="0" max="100" step="5" /><b data-vol-val="sfx">80%</b></label>
             <p class="vol-note" hidden>Sound is muted. Moving a slider turns it back on.</p>
+            <div class="saver-row">
+              <span>🔋 Battery saver<small>30 fps and a softer picture, for longer play</small></span>
+              <button type="button" class="saver-btn" id="btnSaver" aria-pressed="false">Off</button>
+            </div>
           </div>
           <div class="diff in-game" data-diff></div>
           <button class="btn" id="btnRestart">Restart this wave</button>

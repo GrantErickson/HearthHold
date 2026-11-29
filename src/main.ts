@@ -29,7 +29,8 @@ import { updateThreats, renderThreats, Danger, tunnels } from './threats';
 import { updateCamps, camps, Camp } from './camps';
 import { cast } from './abilities';
 import { pendingChoices } from './progress';
-import { initNative } from './native';
+import { initNative, setAwake } from './native';
+import { Power } from './power';
 import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASES, type JumpBase } from './debug';
 import { isInsider, insiderHash } from './insider';
 import { Diff, watchWave, noteLoss, offerHarder } from './difficulty';
@@ -50,6 +51,12 @@ let autoPickT = -1;
 /** Seconds (of unpaused play) until the "too easy?" offer opens; -1 = none pending. */
 let suggestT = -1;
 let shakeTime = 0;
+/** Seconds the game has been paused (the picture is still). */
+let stillT = 0;
+/** Draw the next frame even if the picture is still (the canvas was resized). */
+let redraw = true;
+/** A phone or tablet (coarse pointer). */
+let touch = false;
 const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** Advance the simulation by one tick. */
@@ -113,8 +120,13 @@ function updateCamera(dt: number): void {
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  const rdt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  // Battery: about 60 frames a second at most while playing, 30 behind the menus or with the saver on.
+  if (!Power.due(now, G.phase === 'menu' || G.paused || Power.saver ? 30 : 60)) return;
+  const realDt = Math.max(0, (now - last) / 1000);
+  const rdt = Math.min(0.05, realDt);
   last = now;
+  // The screen stays on only while a game is running.
+  setAwake(inGame() && !G.paused);
   let simDt = rdt;
   if (G.phase === 'menu') {
     G.time += rdt;
@@ -161,7 +173,13 @@ function frame(now: number): void {
   updateTexts(rdt);
   renderThreats();
   UI.update(rdt, objective);
-  if (engine.renderer) Post.render(engine.renderer);
+  // Paused, the field stands still: once the camera and effects have settled, the last picture stays on
+  // screen by itself, so stop redrawing it (until a resize).
+  stillT = G.paused ? stillT + realDt : 0;
+  if (engine.renderer && (stillT < 1 || redraw)) {
+    redraw = false;
+    Post.render(engine.renderer);
+  }
 }
 
 /**
@@ -198,6 +216,9 @@ function resize(): void {
   const h = window.innerHeight;
   engine.w = w;
   engine.h = h;
+  redraw = true;
+  // Also picks up a window moved to a screen with another pixel density, and the battery saver.
+  engine.renderer?.setPixelRatio(Power.pixelRatio(touch));
   engine.renderer?.setSize(w, h);
   if (engine.renderer) Post.resize(w, h, engine.renderer.getPixelRatio());
   camera.aspect = w / h;
@@ -323,22 +344,30 @@ function boot(): void {
   if (G.autotest) G.speed = 1;
 
   let renderer: THREE.WebGLRenderer;
+  const post = !params.has('nopost');
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // With post-processing the scene is antialiased in the composer's own target; an antialiased canvas
+    // as well would only add a full-screen multisampled buffer to fill and resolve every frame.
+    renderer = new THREE.WebGLRenderer({ antialias: !post, powerPreference: 'high-performance' });
   } catch {
     UI.fatal('Your browser could not start 3D graphics (WebGL). Try another browser or enable hardware acceleration.');
     return;
   }
-  const touch = matchMedia('(pointer: coarse)').matches;
+  touch = matchMedia('(pointer: coarse)').matches;
   if (touch) closeUp = 0.88;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.75 : 2));
+  renderer.setPixelRatio(Power.pixelRatio(touch));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   document.getElementById('game')!.appendChild(renderer.domElement);
   engine.renderer = renderer;
-  if (!params.has('nopost')) Post.init(renderer, touch);
+  if (post) Post.init(renderer, touch);
+  Post.setSaver(Power.saver);
   resize();
   window.addEventListener('resize', resize);
+  Power.onChange(() => {
+    Post.setSaver(Power.saver);
+    resize();
+  });
 
   initSlots();
   Env.init(touch);

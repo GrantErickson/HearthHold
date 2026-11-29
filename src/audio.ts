@@ -34,6 +34,14 @@ let duck: DynamicsCompressorNode | null = null;
 let white: AudioBuffer | null = null;
 let brown: AudioBuffer | null = null;
 let muted = false;
+/** False while the page or app is in the background. */
+let active = true;
+/**
+ * When a resume was asked for: a sound played in the next moment (the click that unmutes) starts as it
+ * lands. Only a moment, in case the resume never does (nodes must not pile up on a stopped context).
+ */
+let wakeAt = -1e9;
+const waking = (): boolean => performance.now() - wakeAt < 400;
 const vol = { music: DEFAULT_VOL, sfx: DEFAULT_VOL };
 const clamp01 = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : DEFAULT_VOL);
 try {
@@ -158,8 +166,21 @@ function ensure(): AudioContext | null {
     white = makeNoise(c, 'white');
     brown = makeNoise(c, 'brown');
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  syncRunning();
   return ctx;
+}
+
+/**
+ * Run the audio thread only while something can be heard. Muted (or both sliders at zero) the
+ * reverb and compressors would otherwise keep crunching silence in real time, which costs battery.
+ */
+function syncRunning(): void {
+  if (!ctx) return;
+  const want = active && !muted && (vol.music > 0 || vol.sfx > 0);
+  if (want && ctx.state === 'suspended') {
+    wakeAt = performance.now();
+    void ctx.resume().catch(() => undefined);
+  } else if (!want && ctx.state === 'running') void ctx.suspend().catch(() => undefined);
 }
 
 // ───────────────────────────── Voices ─────────────────────────────
@@ -584,7 +605,7 @@ function play(name: SfxName, v: number, o: VoiceOpts): void {
   if (muted || vol.sfx <= 0) return;
   // Only make sounds once a user gesture has started the audio context.
   // Scheduling nodes on a suspended context just piles them up (and stalls the game).
-  if (!ctx || ctx.state !== 'running') return;
+  if (!ctx || (ctx.state !== 'running' && !waking())) return;
   const now = performance.now();
   const gap = minGap[name] ?? 0;
   const last = lastPlayed[name] ?? -1e9;
@@ -627,9 +648,8 @@ export const Sfx = {
   },
   /** Silence everything while the page or app is in the background. */
   setActive(on: boolean): void {
-    if (!ctx) return;
-    if (on && ctx.state === 'suspended') void ctx.resume();
-    else if (!on && ctx.state === 'running') void ctx.suspend();
+    active = on;
+    syncRunning();
   },
   /** Debug: how many dB loud effects are pulling the music down right now, and live effect voices. */
   meter(): { duck: number; voices: number } {
@@ -647,6 +667,7 @@ export const Sfx = {
       /* ignore */
     }
     if (master) master.gain.value = m ? 0 : MASTER_VOL;
+    syncRunning();
   },
   /** Music or effects volume, 0–1 (the sliders in the pause menu). */
   volume(kind: 'music' | 'sfx'): number {
@@ -661,5 +682,6 @@ export const Sfx = {
     }
     const bus = kind === 'music' ? musicBus : sfxBus;
     if (bus && ctx) bus.gain.setTargetAtTime(vol[kind] * (kind === 'music' ? MUSIC_FULL : SFX_FULL), ctx.currentTime, 0.05);
+    syncRunning();
   },
 };

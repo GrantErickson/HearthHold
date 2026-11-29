@@ -793,6 +793,46 @@ h2 {
   font-size: 14px;
   color: var(--gold);
 }
+/* Battery saver toggle (pause menu, under the volume sliders). */
+.saver-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+  font-size: 18px;
+  text-align: left;
+}
+.saver-row small {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.saver-btn {
+  appearance: none;
+  flex: none;
+  font-family: var(--font);
+  font-size: 15px;
+  color: var(--ink);
+  background: #3a4266;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 16px;
+  min-width: 64px;
+  min-height: 36px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.saver-btn.on {
+  background: var(--green);
+  color: #173a10;
+}
+.saver-btn:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
 .vol input[type='range'] {
   --fill: 80%;
   -webkit-appearance: none;
