@@ -34,6 +34,11 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
   hero leads a sally; a fanfare for every cleared wave. Each act has its own key.
 - **Many ways to level up**: hero XP with perk choices, four abilities, boss
   relics, equipment, Academy research, keep levels and repeatable Glory.
+- **Five difficulties**, picked on the main menu or the pause menu: 🧸
+  Storybook (a gentle stroll for young heroes), 🛡️ Squire, ⚔️ Knight (the
+  standard siege), 🔥 Veteran and 💀 Nightmare (almost impossible). Cruise
+  through several waves and the game offers a harder siege (once, if you say
+  no); lose the same wave twice and it offers an easier retry.
 - **Game speed** 1× to 3×, day/night, act seasons and weather.
 
 The full design is in [SPEC.md](SPEC.md).
@@ -93,6 +98,7 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/config.ts`                                  | Balance: hero, resources, defenses, enemies, acts, modifiers, perks, relics, wave formulas |
 | `src/pads.ts`                                    | Every build pad: costs, unlock rules, what each purchase does             |
 | `src/progress.ts`                                | Derived stats (`Stat`), XP and levels, perk and relic choices             |
+| `src/difficulty.ts`                              | The difficulty setting (numbers in `DIFFS` in config.ts), the "too easy?" and "easier retry" offers |
 | `src/abilities.ts`                               | Hero abilities                                                            |
 | `src/allies.ts`                                  | Griffin riders and the village dragon                                     |
 | `src/threats.ts`                                 | Tunnel ambushes, the danger level, alarms and off-screen threat arrows    |
@@ -124,7 +130,9 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
   `/?autotest&honest` (balance check). Either one writes a JSON report into the
   page, including each wave's lowest keep HP, defenses lost, tunnels, coins
   stolen, wards raised and hero deaths. Add `&passive` to keep the bot's hero
-  parked behind the wall instead of answering threats.
+  parked behind the wall instead of answering threats, `&diff=1`…`5` to play a
+  difficulty, `&rich=2` to double the bot's income, or `&tune=hp:1.2,coins:0.8`
+  to try other numbers for that difficulty.
 - **Skip ahead to a later wave:** on the dev server, the main menu has a
   *Skip ahead* panel. Pick a wave (or an act / boss shortcut), a starting base
   and optional god mode. You can also link straight to it, e.g.

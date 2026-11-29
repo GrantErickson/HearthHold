@@ -12,6 +12,7 @@ import { Bar, burst, fly, text, slash, dust, spark, ring, puff, hitStop, shakeAt
 import { on } from './events';
 import { Sfx } from './audio';
 import { Stat } from './progress';
+import { Diff } from './difficulty';
 import { angleLerp, clamp } from './util';
 
 export const SPAWN = { x: 0, z: 2.5 };
@@ -93,6 +94,7 @@ function hurt(amount: number, kind: DamageKind, src?: unknown): void {
     text(hero.x, 2.6, hero.z, 'Dodge!', 'xp', 0.6);
     return;
   }
+  amount *= Diff.now().hurt;
   hero.hp -= amount;
   sinceHit = 0;
   if (model) hitPulse(model);

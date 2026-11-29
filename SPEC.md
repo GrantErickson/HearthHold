@@ -21,6 +21,7 @@ no accounts.** Progress is stored only in the player's browser.
 | Devices | Desktop (keyboard) and phone (touch joystick + on-screen ability buttons) |
 | Length | 100 waves in 5 acts (≈5× the original 20). Boss every 10 waves, champions every 5. Endless mode afterwards |
 | Losing | Keep destroyed = game over; retry from the start of that wave (auto-save) |
+| Difficulty | Five levels, Storybook to Nightmare (Knight is the standard game); a device setting, changeable any time; the game offers harder or easier when it sees fit (§12) |
 | Progression | Hero XP + perk picks, abilities, boss relics, equipment, research, keep levels, repeatable Glory |
 | Speed | 1×, 1.5×, 2×, 3× (remembered); the simulation sub-steps so 3× plays like 1× |
 | Tech | Vite + TypeScript, Three.js from npm, static build output (`dist/`) |
@@ -333,6 +334,48 @@ From Act II the walls alone aren't enough:
 - **Checkpoint** at the start of every build phase: coins, waves, every pad's
   stage, hero level/XP/perks/relics, research and stats.
 
+### Difficulty
+
+Picked with a slider on the main menu and in the pause menu (the icons under it
+are buttons too). It's a setting of the device, like the volume
+(`localStorage` key `hearthold-difficulty`), so it applies to Continue as well
+as a new game, and a change mid-game counts at once for new enemies and every
+coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
+`src/config.ts`:
+
+| | 🧸 Storybook | 🛡️ Squire | ⚔️ Knight | 🔥 Veteran | 💀 Nightmare |
+|---|---|---|---|---|---|
+| Enemy HP (camps too) | ×0.5 | ×0.75 | ×1 | ×1.1 | ×1.3 |
+| Enemy damage | ×0.5 | ×0.75 | ×1 | ×1.08 | ×1.25 |
+| …to the hero, on top | ×0.6 | ×0.85 | ×1 | ×1.1 | ×1.25 |
+| Enemy speed | ×0.85 | ×0.95 | ×1 | ×1.05 | ×1.1 |
+| Enemies per wave | ×0.8 | ×0.9 | ×1 | ×1.04 | ×1.12 |
+| Coins (kills, sales, wave bonus, camps) | ×1.35 | ×1.15 | ×1 | ×0.92 | ×0.75 |
+| Countdown between waves | ×1.35 | ×1.15 | ×1 | ×0.95 | ×0.85 |
+| Elite chance | ×0.3 | ×0.7 | ×1 | ×1.5 | ×2 |
+| Tunnel ambushes | none | ×0.5 | ×1 | ×1.3 | ×1.6 |
+| War camps standing at once | 1 | −1 | as listed | as listed | +1 |
+| Hero hits to break a ward | ×0.5 | ×0.75 | ×1 | ×1.25 | ×1.5 |
+| Share of the purse a thief grabs | ×0.4 | ×0.7 | ×1 | ×1.2 | ×1.4 |
+
+- The harder settings **ease in over Act I**: a third of the extra at wave 1,
+  all of it from wave 25, so the first boss isn't a wall while the village is a
+  few huts. The easier settings help in full from the start.
+- Nightmare leans on the economy (a quarter fewer coins, shorter build phases)
+  and on threats only the hero can answer (elites, ambushes, an extra camp)
+  rather than on raw enemy stats, so planning matters more than grinding.
+- **Too easy?** A wave counts as cruising when nothing was lost, the keep stayed
+  above 95%, no wall dropped below half and the hero never fell (waves 1–2 don't
+  count). After five in a row, a few seconds into the build phase (after any
+  perk pick), a screen offers the next harder level. "No thanks" (or Esc / back)
+  is kept in the checkpoint and never asked again that game; "yes" starts the
+  count over.
+- **Too hard?** Losses are written into the checkpoint as they happen (the
+  checkpoint itself is from before the wave). After losing the same wave twice,
+  or three times since the difficulty last changed, the game-over screen offers
+  "Retry on" the next easier level, which retries the wave at once. Any change
+  of difficulty starts both counts over.
+
 ## 13. Debug and tuning
 
 - **Skip ahead** (insiders: the dev server, any build with `?debug`, TestFlight
@@ -365,3 +408,19 @@ From Act II the walls alone aren't enough:
   Act I), with three or four camps standing from Act III on, 56k to 142k coins
   stolen and the walls going down in the last waves. Its only razed camps are
   the ones its meteor reaches from the wall.
+- `&diff=N` plays difficulty N (also outside the bot), `&rich=X` multiplies the
+  bot's income (a stand-in for a player who runs the economy better) and
+  `&tune=hp:1.2,coins:0.8` overrides that level's numbers for the run. The
+  report names the difficulty and adds each wave's lowest wall (`minWall`) and
+  the cruising streak (`easy`).
+- Difficulty at the time of writing (honest bot, six runs each, plus three
+  parked behind the wall): **Storybook** won every run without losing a
+  building, parked too; **Squire** won every run (1–2 buildings lost; 9–14
+  parked). **Knight** won five of six (one fell at wave 93); parked it fell at
+  74–95. **Veteran** won two of six, the rest fell at waves 83–94, and parked it
+  fell at 9–68. **Nightmare** fell at waves 9–65 (parked: 5–9); with double
+  income (`&rich=2`) it won one of four and fell at 83–86 otherwise, and five
+  times the income still lost in Act V before the numbers were brought down,
+  which is why Nightmare leans on the economy instead of enemy stats. The
+  cruising streak first reaches five around wave 7 on Storybook, 7–12 on
+  Squire and 16–45 on Knight (for a bot that goes on to win).

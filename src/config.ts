@@ -443,14 +443,14 @@ function shuffle<T>(list: T[]): void {
   }
 }
 
-/** Enemy list for a wave, in spawn order. */
-export function composition(w: number, mod = ''): SpawnSpec[] {
+/** Enemy list for a wave, in spawn order. `more` scales the head count (difficulty). */
+export function composition(w: number, mod = '', more = 1): SpawnSpec[] {
   const types: EnemyType[] = [];
   const add = (t: EnemyType, n: number) => {
     for (let i = 0; i < n; i++) types.push(t);
   };
   const m = MODS[mod];
-  const countMul = m?.count ?? 1;
+  const countMul = (m?.count ?? 1) * more;
   if (w <= 20) {
     add('raider', Math.round((3 + w * 1.5) * countMul));
     if (w >= 4) add('runner', Math.round((w - 3) * 0.9 * countMul));
@@ -496,3 +496,63 @@ export function composition(w: number, mod = ''): SpawnSpec[] {
 }
 
 export const RES_ORDER: ResType[] = ['wood', 'stone', 'gold', 'crystal'];
+
+// ───────────────────────────── Difficulty ─────────────────────────────
+
+export interface DiffDef {
+  name: string;
+  icon: string;
+  /** One line for the picker. */
+  blurb: string;
+  /** Enemy and camp HP. */
+  hp: number;
+  /** Damage enemies deal to everything. */
+  dmg: number;
+  /** Extra factor on damage to the hero (on top of `dmg`). */
+  hurt: number;
+  speed: number;
+  /** Enemies per wave. */
+  count: number;
+  /** Coins from kills, sales, wave bonuses and razed camps. */
+  coins: number;
+  /** Countdown between waves. */
+  build: number;
+  /** Elite chance. */
+  elite: number;
+  /** Tunnel ambushes per wave. */
+  tunnels: number;
+  /** Added to how many war camps may stand at once (never below 1). */
+  camps: number;
+  /** Hero hits needed to break a ward. */
+  ward: number;
+  /** How much of the purse a thief can grab. */
+  steal: number;
+}
+
+/**
+ * Five difficulties; Knight (3) is the game as it was balanced first. Pick one on the main menu or the pause
+ * menu; it is a device setting (like the volume) and changing it applies to every enemy and coin from then on.
+ */
+export const DIFFS: DiffDef[] = [
+  {
+    name: 'Storybook', icon: '🧸', blurb: 'A gentle stroll for young heroes and anyone still learning the controls. Soft, slow enemies, no ambushes, lots of coins and time.',
+    hp: 0.5, dmg: 0.5, hurt: 0.6, speed: 0.85, count: 0.8, coins: 1.35, build: 1.35, elite: 0.3, tunnels: 0, camps: -3, ward: 0.5, steal: 0.4,
+  },
+  {
+    name: 'Squire', icon: '🛡️', blurb: 'Relaxed. Enemies hit softer and coins come easier. You will hardly ever lose.',
+    hp: 0.75, dmg: 0.75, hurt: 0.85, speed: 0.95, count: 0.9, coins: 1.15, build: 1.15, elite: 0.7, tunnels: 0.5, camps: -1, ward: 0.75, steal: 0.7,
+  },
+  {
+    name: 'Knight', icon: '⚔️', blurb: 'The siege as it was meant to be. Expect to lose now and then.',
+    hp: 1, dmg: 1, hurt: 1, speed: 1, count: 1, coins: 1, build: 1, elite: 1, tunnels: 1, camps: 0, ward: 1, steal: 1,
+  },
+  {
+    name: 'Veteran', icon: '🔥', blurb: 'Tougher, faster enemies, more of them, more ambushes and fewer coins. Every choice counts.',
+    hp: 1.1, dmg: 1.08, hurt: 1.1, speed: 1.05, count: 1.04, coins: 0.92, build: 0.95, elite: 1.5, tunnels: 1.3, camps: 0, ward: 1.25, steal: 1.2,
+  },
+  {
+    name: 'Nightmare', icon: '💀', blurb: 'Almost impossible. Huge hordes, scarce coins and constant ambushes. Only sharp strategy wins, and you will lose a lot.',
+    hp: 1.3, dmg: 1.25, hurt: 1.25, speed: 1.1, count: 1.12, coins: 0.75, build: 0.85, elite: 2, tunnels: 1.6, camps: 1, ward: 1.5, steal: 1.4,
+  },
+];
+export const DEFAULT_DIFF = 3;

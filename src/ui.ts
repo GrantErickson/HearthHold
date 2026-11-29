@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene } from './engine';
 import { G, actOf } from './state';
-import { CFG, ACTS, MODS, PERKS, RELICS, isBossWave, bossName } from './config';
+import { CFG, ACTS, MODS, PERKS, RELICS, DIFFS, isBossWave, bossName } from './config';
 import { hero, capacity, maxHp, respawnIn, heroHurt } from './hero';
 import { Danger } from './threats';
 import { S } from './structures';
@@ -21,6 +21,8 @@ import type { HappeningInfo } from './happenings';
 import type { Objective } from './tutorial';
 import type { JumpBase } from './debug';
 import { insiderSource, isInsider, lockInsider, tryInsiderCode, type InsiderSource } from './insider';
+import { Diff, EASY_STREAK, answerHarder, offerEasier } from './difficulty';
+import { Input } from './input';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -43,7 +45,7 @@ export interface UIHandlers {
   jump(wave: number, base: JumpBase, god: boolean): void;
 }
 
-type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose';
+type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest';
 
 const lastText = new WeakMap<HTMLElement, string>();
 function setText(el: HTMLElement, s: string): void {
@@ -82,7 +84,7 @@ function showBanner(): void {
 
 function fmtStats(): string {
   const s = G.stats;
-  return `Enemies defeated: ${s.kills.toLocaleString()} · Bosses slain: ${s.bosses} · Coins earned: ${s.earned.toLocaleString()} · Things built: ${s.built} · Hero level ${G.level}`;
+  return `Enemies defeated: ${s.kills.toLocaleString()} · Bosses slain: ${s.bosses} · Coins earned: ${s.earned.toLocaleString()} · Things built: ${s.built} · Hero level ${G.level} · ${Diff.def.icon} ${Diff.def.name}`;
 }
 
 function buildAbilities(): void {
@@ -333,6 +335,76 @@ function initSoundMenu(h: UIHandlers): void {
   window.addEventListener('resize', () => UI.closeSoundMenu());
 }
 
+/** One colour per difficulty, green to red: the picker's icon frame, name, meter and slider thumb. */
+const DIFF_COLORS = ['#6fd35a', '#b8d94a', '#ffcf3f', '#ff8a3d', '#ef4a5e'];
+
+/** Fill every `[data-diff]` box (main menu, pause menu) with the difficulty picker: icon, name, meter, slider, blurb. */
+function initDiffPickers(): void {
+  for (const box of document.querySelectorAll<HTMLElement>('[data-diff]')) {
+    const head = document.createElement('div');
+    head.className = 'diff-head';
+    const ico = document.createElement('span');
+    ico.className = 'diff-ico';
+    ico.setAttribute('aria-hidden', 'true');
+    const txt = document.createElement('span');
+    txt.className = 'diff-text';
+    const label = document.createElement('span');
+    label.className = 'diff-label';
+    label.textContent = 'Difficulty';
+    const name = document.createElement('b');
+    name.className = 'diff-name';
+    txt.append(label, name);
+    const meter = document.createElement('span');
+    meter.className = 'diff-meter';
+    meter.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < DIFFS.length; i++) meter.appendChild(document.createElement('i'));
+    head.append(ico, txt, meter);
+
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.className = 'diff-range';
+    range.min = '1';
+    range.max = String(DIFFS.length);
+    range.step = '1';
+    range.setAttribute('aria-label', 'Difficulty');
+    range.addEventListener('input', () => pickDiff(Number(range.value)));
+
+    // The icons under the slider are buttons too: easier to hit than a slider stop on a phone.
+    const ticks = document.createElement('div');
+    ticks.className = 'diff-ticks';
+    DIFFS.forEach((d, i) => {
+      const t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'diff-tick';
+      t.textContent = d.icon;
+      t.title = d.name;
+      t.setAttribute('aria-label', d.name);
+      t.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pickDiff(i + 1);
+      });
+      ticks.appendChild(t);
+    });
+    const blurb = document.createElement('p');
+    blurb.className = 'diff-blurb';
+    box.replaceChildren(head, range, ticks, blurb);
+    if (box.classList.contains('in-game')) {
+      const note = document.createElement('p');
+      note.className = 'diff-note';
+      note.textContent = 'Changes count right away, for new enemies and every coin from here on.';
+      box.appendChild(note);
+    }
+  }
+  UI.refreshDiff();
+}
+
+function pickDiff(n: number): void {
+  Sfx.unlock();
+  if (n === Diff.level) return;
+  Diff.set(n);
+  Sfx.play('click');
+}
+
 export const UI = {
   init(h: UIHandlers): void {
     handlers = h;
@@ -342,6 +414,7 @@ export const UI = {
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnHow', 'how', 'btnResume',
       'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
+      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay',
     ];
     els = {};
     for (const id of ids) els[id] = $(id);
@@ -386,6 +459,12 @@ export const UI = {
     }
     initSoundMenu(h);
     click('btnRetry', h.retry);
+    click('btnEasier', () => {
+      Diff.set(Diff.level - 1);
+      h.retry();
+    });
+    click('btnHarder', () => UI.answerSuggest(true));
+    click('btnStay', () => UI.answerSuggest(false));
     click('btnNew2', h.newGame);
     click('btnEndless', h.endless);
     click('btnNew3', h.newGame);
@@ -442,8 +521,13 @@ export const UI = {
       if (!G.autotest) UI.toast('A relic fell from the boss — claim it after the wave!');
     });
     on('structureLost', () => UI.toast('A defense fell — rebuild it at half price'));
+    on('difficulty', () => {
+      UI.refreshDiff();
+      if (screen === null && (G.phase === 'build' || G.phase === 'wave')) UI.toast(`${Diff.def.icon} ${Diff.def.name} difficulty from now on`);
+    });
     UI.refreshSound();
     UI.refreshMenu();
+    initDiffPickers();
     initJumpPanel(h.jump);
     initInsiderGesture();
   },
@@ -499,6 +583,60 @@ export const UI = {
     els.muteBtn.setAttribute('aria-expanded', 'false');
   },
 
+  /** Bring every difficulty picker in line with the setting. */
+  refreshDiff(): void {
+    const lv = Diff.level;
+    const d = Diff.def;
+    for (const box of document.querySelectorAll<HTMLElement>('[data-diff]')) {
+      box.style.setProperty('--diff', DIFF_COLORS[lv - 1]);
+      const ico = box.querySelector<HTMLElement>('.diff-ico');
+      if (ico && ico.textContent !== d.icon) {
+        ico.textContent = d.icon;
+        ico.classList.remove('bump');
+        void ico.offsetWidth;
+        ico.classList.add('bump');
+      }
+      const name = box.querySelector<HTMLElement>('.diff-name');
+      if (name) setText(name, d.name);
+      box.querySelectorAll('.diff-meter i').forEach((el, i) => el.classList.toggle('on', i < lv));
+      const range = box.querySelector<HTMLInputElement>('.diff-range');
+      if (range) {
+        range.value = String(lv);
+        range.setAttribute('aria-valuetext', `${d.name}, ${lv} of ${Diff.max}`);
+      }
+      box.querySelectorAll<HTMLElement>('.diff-tick').forEach((t, i) => {
+        t.classList.toggle('on', i + 1 === lv);
+        t.setAttribute('aria-pressed', String(i + 1 === lv));
+      });
+      const blurb = box.querySelector<HTMLElement>('.diff-blurb');
+      if (blurb) setText(blurb, d.blurb);
+    }
+  },
+
+  /** The player has been cruising: offer the next harder difficulty. Pauses the game while open. */
+  openSuggest(): void {
+    if (choosing || screen !== null || G.paused || G.phase !== 'build' || Diff.level >= Diff.max) return;
+    const next = Diff.of(Diff.level + 1);
+    setText(els.suggestSub, `${EASY_STREAK} waves in a row without a scratch! Ready for a tougher siege?`);
+    setText(els.suggestIco, next.icon);
+    setText(els.suggestName, next.name);
+    setText(els.suggestBlurb, next.blurb);
+    els.suggestIco.parentElement?.style.setProperty('--diff', DIFF_COLORS[Diff.level]);
+    setText(els.btnHarder, `${next.icon} Make it harder: ${next.name}`);
+    setText(els.btnStay, `No thanks, stay on ${Diff.def.name}`);
+    G.paused = true;
+    Input.reset();
+    UI.showScreen('suggest');
+    Sfx.play('unlock');
+  },
+
+  /** Yes (harder) or no to the offer. A no is kept for the rest of this game. */
+  answerSuggest(harder: boolean): void {
+    if (screen !== 'suggest') return;
+    handlers?.resume();
+    answerHarder(harder);
+  },
+
   refreshSpeed(): void {
     setText(els.speedBtn, `${G.speed}×`);
     els.speedBtn.classList.toggle('fast', G.speed > 1);
@@ -526,6 +664,13 @@ export const UI = {
     setText(els.overTitle, `The keep fell on wave ${G.wave}`);
     setText(els.overStats, fmtStats());
     setText(els.btnRetry, `Retry wave ${G.wavesCleared + 1}`);
+    // Lost a few times: offer the next easier difficulty (it retries the wave right away).
+    const easier = offerEasier();
+    els.overEase.hidden = !easier;
+    if (easier) {
+      const d = Diff.of(Diff.level - 1);
+      setText(els.btnEasier, `${d.icon} Retry on ${d.name}`);
+    }
     UI.showScreen('over');
   },
 

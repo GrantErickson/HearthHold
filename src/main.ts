@@ -32,6 +32,7 @@ import { pendingChoices } from './progress';
 import { initNative } from './native';
 import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASES, type JumpBase } from './debug';
 import { isInsider, insiderHash } from './insider';
+import { Diff, watchWave, noteLoss, offerHarder } from './difficulty';
 
 const BOOT_KEY = 'hearthold-boot';
 /** Set for the rest of the tab session once "skip ahead" is used, so retries and Continue keep the test keys. */
@@ -46,6 +47,8 @@ let zoom = 1;
 /** Phones and tablets sit a little closer, so the hero isn't tiny on a small screen. */
 let closeUp = 1;
 let autoPickT = -1;
+/** Seconds (of unpaused play) until the "too easy?" offer opens; -1 = none pending. */
+let suggestT = -1;
 let shakeTime = 0;
 const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -61,6 +64,7 @@ function step(dt: number): void {
   Proj.update(dt);
   updatePads(dt);
   Waves.update(dt);
+  watchWave();
   updateThreats(dt);
   updateAbilities(dt);
   updateHappenings(dt);
@@ -129,6 +133,14 @@ function frame(now: number): void {
   if (autoPickT > 0 && !G.paused) {
     autoPickT -= rdt;
     if (autoPickT <= 0 && G.phase === 'build' && pendingChoices() > 0) UI.openChoices();
+  }
+  // After the wave-clear banner (and any perk pick, which pauses), offer a harder siege if it's been a cakewalk.
+  if (suggestT > 0 && !G.paused) {
+    suggestT -= rdt;
+    if (suggestT <= 0) {
+      suggestT = -1;
+      if (G.phase === 'build' && offerHarder()) UI.openSuggest();
+    }
   }
   Env.update(simDt, G.time);
   updateCamera(rdt);
@@ -234,7 +246,7 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save };
 }
 
 /** Insiders: start at a later wave with a base built from a typical run's income. */
@@ -268,6 +280,7 @@ function startContinue(): void {
   Waves.startBuild();
   UI.enterGame();
   if (pendingChoices() > 0) autoPickT = 1.2;
+  if (offerHarder()) suggestT = 3;
 }
 
 function toggleMute(): void {
@@ -381,6 +394,7 @@ function boot(): void {
     back: () => {
       if (!inGame()) return false;
       if (UI.choosing) UI.closeChoices();
+      else if (UI.screen === 'suggest') UI.answerSuggest(false);
       else if (!G.paused) pause();
       else if (UI.screen === 'pause') resume();
       return true;
@@ -392,6 +406,10 @@ function boot(): void {
     if (UI.choosing) {
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') UI.pick(Number(e.code.slice(5)) - 1);
       else if (e.code === 'Escape' || e.code === 'KeyL') UI.closeChoices();
+      return;
+    }
+    if (UI.screen === 'suggest') {
+      if (e.code === 'Escape') UI.answerSuggest(false);
       return;
     }
     if (e.code === 'Escape' && UI.soundOpen) UI.closeSoundMenu();
@@ -432,6 +450,7 @@ function boot(): void {
     Sfx.play('lose');
     burst(0, 3, 13, 0x9a948a, 40, { speed: 7, up: 7, size: 0.35, life: 1.2 });
     if (G.autotest) return;
+    noteLoss();
     window.setTimeout(() => {
       G.paused = true;
       G.timeScale = 1;
@@ -449,6 +468,7 @@ function boot(): void {
   on('waveClear', () => {
     resetAbilities();
     if (pendingChoices() > 0) autoPickT = 3;
+    if (offerHarder()) suggestT = 4;
   });
 
   if (G.autotest) {

@@ -86,6 +86,10 @@ export const G = {
   happening: '',
   /** Seconds left on temporary buffs. */
   buffs: { warcry: 0, fury: 0 },
+  /** Difficulty nudges (difficulty.ts): losses since the difficulty last changed, losses on this wave, cruising streak. */
+  losses: 0,
+  retries: 0,
+  easyStreak: 0,
   debug: false,
   god: false,
   autotest: false,

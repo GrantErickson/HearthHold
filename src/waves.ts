@@ -11,6 +11,7 @@ import { Sfx } from './audio';
 import { emit } from './events';
 import { Save } from './save';
 import { Stat, hasRelic, gainXp } from './progress';
+import { Diff } from './difficulty';
 
 let queue: SpawnSpec[] = [];
 let spawnT = 0;
@@ -52,7 +53,7 @@ export const Waves = {
   startBuild(save = true): void {
     G.phase = 'build';
     const next = G.wavesCleared + 1;
-    G.buildTimer = G.buildTotal = buildTime(next, hasRelic('hourglass'));
+    G.buildTimer = G.buildTotal = Math.round(buildTime(next, hasRelic('hourglass')) * Diff.now(next).build);
     G.nextMod = rollMod(next);
     emit('happening', 'build');
     if (save) Save.write();
@@ -64,7 +65,7 @@ export const Waves = {
     G.phase = 'wave';
     G.mod = G.nextMod;
     G.nextMod = '';
-    queue = composition(w, G.mod);
+    queue = composition(w, G.mod, Diff.now(w).count);
     G.waveTotal = queue.length;
     spawnT = 0.3;
     Sfx.play('horn');
@@ -118,7 +119,7 @@ export const Waves = {
           const def = CFG.enemies[spec.type];
           const big = def.boss || spec.champion;
           const spread = big ? 4 : MODS[G.mod]?.wide ? 26 : spawnSpread(G.wave);
-          const ec = eliteChance(G.wave) * (MODS[G.mod]?.elite ?? 1);
+          const ec = eliteChance(G.wave) * (MODS[G.mod]?.elite ?? 1) * Diff.now(G.wave).elite;
           const ids = AFFIX_IDS.filter((a) => G.wave >= (AFFIX_FROM[a] ?? 0));
           const affix = !big && Math.random() < ec ? ids[Math.floor(Math.random() * ids.length)] : null;
           Units.spawnEnemy(spec.type, (Math.random() * 2 - 1) * spread, CFG.map.spawnZ + Math.random() * 1.5, G.wave, { champion: spec.champion, affix });

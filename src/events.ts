@@ -12,6 +12,8 @@ export type GameEvent =
   | 'bossKilled'
   | 'actStart'
   | 'happening'
+  /** The difficulty setting changed (new level). */
+  | 'difficulty'
   /** Something the hero should deal with: { kind, ... } (see threats.ts). */
   | 'threat';
 

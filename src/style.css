@@ -473,6 +473,239 @@ h2 {
   padding: 10px 14px;
 }
 
+/* ── Difficulty picker (main menu and pause menu) ── */
+.diff {
+  --diff: var(--gold);
+  margin: 14px 0 2px;
+  padding: 10px 14px 8px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.18);
+  text-align: left;
+}
+.stack .diff {
+  margin: 0;
+}
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.diff-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 3px solid var(--diff);
+  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--diff) 20%, transparent);
+  font-size: 30px;
+  line-height: 1;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+.diff-ico.bump {
+  animation: diffBump 0.3s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+@keyframes diffBump {
+  from {
+    transform: scale(0.6) rotate(-12deg);
+  }
+}
+.diff-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.diff-label {
+  font-size: 13px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.diff-name {
+  font-weight: normal;
+  font-size: 26px;
+  line-height: 1.1;
+  color: var(--diff);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+  transition: color 0.2s;
+}
+/* How hard, at a glance: five bars of rising height, lit up to the chosen level. */
+.diff-meter {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+}
+.diff-meter i {
+  width: 7px;
+  border-radius: 3px;
+  background: #3a4166;
+  transition: background-color 0.2s;
+}
+.diff-meter i:nth-child(1) {
+  height: 28%;
+}
+.diff-meter i:nth-child(2) {
+  height: 46%;
+}
+.diff-meter i:nth-child(3) {
+  height: 64%;
+}
+.diff-meter i:nth-child(4) {
+  height: 82%;
+}
+.diff-meter i:nth-child(5) {
+  height: 100%;
+}
+.diff-meter i.on {
+  background: var(--diff);
+}
+.diff-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 6px 0 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.diff-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #6fd35a, #b8d94a 25%, #ffcf3f 50%, #ff8a3d 75%, #ef4a5e);
+}
+.diff-range::-moz-range-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #6fd35a, #b8d94a 25%, #ffcf3f 50%, #ff8a3d 75%, #ef4a5e);
+}
+.diff-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #fff6dc;
+  border: 4px solid var(--diff);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+}
+.diff-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff6dc;
+  border: 4px solid var(--diff);
+}
+.diff-range:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+/* Icon buttons under the slider stops (thumb centres are 13px in from each end; these are 36px wide). */
+.diff-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 -5px;
+}
+.diff-tick {
+  appearance: none;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 19px;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  opacity: 0.6;
+  filter: grayscale(0.45);
+  transition: opacity 0.15s, filter 0.15s, transform 0.15s;
+}
+.diff-tick:hover {
+  opacity: 0.8;
+  filter: none;
+}
+.diff-tick.on {
+  opacity: 1;
+  filter: none;
+  transform: scale(1.15);
+}
+.diff-tick:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: -2px;
+}
+.diff-blurb,
+.diff-note {
+  margin: 4px 0 2px;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--ink-dim);
+}
+.diff-blurb {
+  min-height: 2.7em;
+}
+.diff-note {
+  font-size: 12px;
+  color: rgba(255, 250, 240, 0.6);
+}
+
+/* ── "Too easy?" offer and the easier retry after losses ── */
+.suggest-card {
+  --diff: var(--gold);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 3px solid var(--diff);
+  background: rgba(0, 0, 0, 0.2);
+  text-align: left;
+}
+.suggest-ico {
+  font-size: 44px;
+  line-height: 1;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+}
+.suggest-text b {
+  display: block;
+  font-weight: normal;
+  font-size: 26px;
+  color: var(--diff);
+}
+.suggest-text span {
+  display: block;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ink-dim);
+}
+.ease {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(111, 211, 90, 0.12);
+  border: 2px solid rgba(111, 211, 90, 0.45);
+}
+.ease p {
+  margin: 0 0 10px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.btn.ease-btn {
+  width: 100%;
+  background: linear-gradient(#86e070, #4fae3c);
+  box-shadow: 0 4px 0 #2f7a22;
+}
+
 /* ── Sound menu under the speaker button ── */
 .sound-pop {
   position: fixed;

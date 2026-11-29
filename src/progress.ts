@@ -1,6 +1,7 @@
 import { G } from './state';
 import { CFG, PERKS, RELICS, xpForLevel, type PerkDef } from './config';
 import { emit } from './events';
+import { Diff } from './difficulty';
 
 const p = (id: string): number => G.perks[id] ?? 0;
 export const hasRelic = (id: string): boolean => G.relics.includes(id);
@@ -31,10 +32,10 @@ export const Stat = {
   thorns: (): number => 0.2 * p('thorns'),
   magnet: (): number => CFG.hero.magnet * (1 + 0.4 * p('magnet')),
   doubleChance: (): number => 0.15 * p('bounty'),
-  sellMul: (): number => (1 + 0.05 * p('haggler')) * (1 + 0.06 * G.research.commerce) * (G.happening === 'rush' ? 1.5 : 1),
-  killCoinMul: (): number => (1 + 0.08 * G.research.commerce) * (hasRelic('crown') ? 1.25 : 1),
+  sellMul: (): number => (1 + 0.05 * p('haggler')) * (1 + 0.06 * G.research.commerce) * (G.happening === 'rush' ? 1.5 : 1) * Diff.coins(),
+  killCoinMul: (): number => (1 + 0.08 * G.research.commerce) * (hasRelic('crown') ? 1.25 : 1) * Diff.coins(),
   killCoinFlat: (): number => p('tax'),
-  waveBonusMul: (): number => (1 + 0.1 * p('tax')) * (hasRelic('coffer') ? 2 : 1),
+  waveBonusMul: (): number => (1 + 0.1 * p('tax')) * (hasRelic('coffer') ? 2 : 1) * Diff.coins(),
   /** Archer towers, rangers, ballista. */
   towerDmg: (): number => (1 + 0.1 * G.research.fletching) * (1 + 0.05 * p('eagle')) * glory(),
   keepDmg: (): number => Stat.towerDmg() * (hasRelic('lantern') ? 1.5 : 1),

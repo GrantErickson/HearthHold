@@ -16,6 +16,7 @@ import { UI } from './ui';
 import { tunnels } from './threats';
 import { camps } from './camps';
 import type { Enemy } from './units';
+import { Diff, waveLog } from './difficulty';
 
 /**
  * Developer tools.
@@ -27,6 +28,9 @@ import type { Enemy } from './units';
  *  ?autotest           headless bot run; writes a JSON report into the page
  *  ?autotest&honest    the bot only spends coins it earns by gathering, selling and fighting
  *  &waves=N            stop the bot after N waves; &from=N skips ahead with a generous preset first
+ *  &diff=N             play at difficulty N (1–5; any page, not only the bot); &rich=X multiplies the bot's income,
+ *                      standing in for a player who runs the economy better; &tune=hp:1.3,dmg:1.2 overrides that
+ *                      level's numbers in DIFFS for the run
  */
 
 type StepFn = (dt: number) => void;
@@ -176,7 +180,7 @@ export function jumpTo(target: number, base: JumpBase = jumpBase): void {
   G.flags.firstSale = G.flags.firstCollect = true;
   for (let w = from + 1; w <= to; w++) {
     G.wavesCleared = w;
-    const income = Math.round((earnedBy(w) - earnedBy(w - 1)) * mul);
+    const income = Math.round((earnedBy(w) - earnedBy(w - 1)) * mul * Diff.coins(w));
     G.coins += income;
     G.stats.earned += income;
     if (base !== 'coins') spendNow();
@@ -317,6 +321,8 @@ function snapshotRow(w: number, waveSecs: number, bought: string[]): Record<stri
     escaped: fightStats.escaped || undefined,
     wards: fightStats.wards || undefined,
     deaths: fightStats.heroDeaths || undefined,
+    minWall: Math.round(waveLog.minWall * 100),
+    easy: G.easyStreak,
     camps: camps.filter((c) => c.alive).map((c) => c.kind[0]).join('') || undefined,
     razed: G.stats.camps || undefined,
     keep: `${Math.round(St.S.keep.hp)}/${St.S.keep.maxHp}`,
@@ -524,6 +530,7 @@ export function runAutotest(step: StepFn): void {
   }
   const report = {
     mode: (honest ? 'honest' : 'generous') + (passive ? ' passive' : ''),
+    difficulty: `${Diff.level} ${Diff.def.name}`,
     result: G.phase,
     wavesCleared: G.wavesCleared,
     level: G.level,

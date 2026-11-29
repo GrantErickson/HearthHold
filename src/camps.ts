@@ -12,6 +12,7 @@ import { emit, on } from './events';
 import { gainXp } from './progress';
 import { UI } from './ui';
 import { easeOutBack } from './util';
+import { Diff } from './difficulty';
 
 /**
  * Enemy war camps (Act II on). Pitched out on the far field at the start of a
@@ -73,7 +74,7 @@ export class Camp {
     this.x = x;
     this.z = z;
     this.wave = wave;
-    this.hp = this.maxHp = Math.round(CAMP.hp * hpScale(wave));
+    this.hp = this.maxHp = Math.round(CAMP.hp * hpScale(wave) * Diff.now(wave).hp);
     this.buildT = built ? 0 : CAMP.build;
     this.m = campModel(kind, !G.autotest);
     this.m.group.position.set(x, 0, z);
@@ -134,7 +135,7 @@ export class Camp {
     this.bar.hide();
     removeCollider(this.id);
     const w = Math.max(this.wave, G.wave);
-    const coins = Math.round(waveClearBonus(w) * CAMP.coins);
+    const coins = Math.round(waveClearBonus(w) * CAMP.coins * Diff.coins(w));
     dropCoins(this.x, this.z + 1, coins);
     gainXp(10 + w * 2);
     G.stats.camps++;
@@ -339,9 +340,10 @@ function campSpot(): { x: number; z: number } {
 
 function pitch(w: number): Camp[] {
   const plan = campPlan(w);
+  const cap = plan.cap > 0 ? Math.max(1, plan.cap + Diff.now(w).camps) : 0;
   const standing = camps.filter((c) => c.alive).length;
   const out: Camp[] = [];
-  let n = Math.min(plan.add, Math.max(0, plan.cap - standing));
+  let n = Math.min(plan.add, Math.max(0, cap - standing));
   while (n-- > 0) {
     const free = KINDS.filter((k) => w >= CAMPS[k].from && !camps.some((c) => c.alive && c.kind === k));
     if (!free.length) break;

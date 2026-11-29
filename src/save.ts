@@ -29,6 +29,10 @@ export interface SaveData {
   research: Research;
   /** Enemy camps still standing: [kind, x, z, hp fraction, wave]. */
   camps?: [CampKind, number, number, number, number][];
+  /** Difficulty nudges (difficulty.ts): losses since the difficulty last changed, losses on this wave, cruising streak. */
+  losses?: number;
+  retries?: number;
+  easy?: number;
 }
 
 export const Save = {
@@ -54,7 +58,26 @@ export const Save = {
       up: { ...G.up },
       research: { ...G.research },
       camps: campsSave(),
+      losses: G.losses,
+      retries: G.retries,
+      easy: G.easyStreak,
     };
+  },
+
+  /** Write the difficulty nudge counters into the stored checkpoint, leaving everything else as it was saved. */
+  patchCounts(): void {
+    if (G.autotest) return;
+    const d = Save.read();
+    if (!d) return;
+    d.losses = G.losses;
+    d.retries = G.retries;
+    d.easy = G.easyStreak;
+    if (G.flags.noHarder) d.flags = { ...d.flags, noHarder: true };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(d));
+    } catch {
+      /* ignore */
+    }
   },
 
   write(): void {
@@ -114,6 +137,9 @@ export const Save = {
     G.flags = { ...G.flags, ...d.flags };
     G.stats = { ...G.stats, ...d.stats };
     St.market.pile = d.marketPile || 0;
+    G.losses = d.losses || 0;
+    G.retries = d.retries || 0;
+    G.easyStreak = d.easy || 0;
     campsRestore(d.camps);
     emit('statsChanged');
     St.repairAll();

@@ -15,9 +15,12 @@ import { Stat, gainXp } from './progress';
 import { emit } from './events';
 import { aimPoint, angleLerp, clamp, surfDist } from './util';
 import { CampFx, campNear, type Camp } from './camps';
+import { Diff } from './difficulty';
 
 const MAP = CFG.map;
 const W = MAP.wallZ;
+/** Enemy damage for a wave at the current difficulty. */
+const foeDmg = (w: number): number => dmgScale(w) * Diff.now(w).dmg;
 const PHYSICAL = new Set<DamageKind>(['melee', 'arrow', 'splash', 'pierce']);
 
 /** Impact star colour per damage type (splash gets its own explosion instead). */
@@ -243,7 +246,7 @@ export class Enemy implements Target {
     const elite = this.affix ? 1 : 0;
     const champ = this.champion;
     this.r = d.r * (champ ? 1.35 : 1);
-    let hp = d.hp * (d.boss ? bossScale(wave) : hpScale(wave)) * (mod?.hp ?? 1);
+    let hp = d.hp * (d.boss ? bossScale(wave) : hpScale(wave)) * (mod?.hp ?? 1) * Diff.now(wave).hp;
     if (champ) hp *= 8;
     if (this.affix === 'armored') hp *= 1.4;
     if (this.affix === 'vampiric') hp *= 1.2;
@@ -251,11 +254,11 @@ export class Enemy implements Target {
     this.hp = this.maxHp = Math.round(hp);
     const armorScale = 1 + 0.02 * (wave - 1);
     this.armor = ((d.armor ?? 0) + (mod?.armor ?? 0) + (this.affix === 'armored' ? 3 : 0)) * armorScale;
-    this.dmg = d.dmg * dmgScale(wave) * (champ ? 2 : 1) * (elite ? 1.2 : 1);
+    this.dmg = d.dmg * foeDmg(wave) * (champ ? 2 : 1) * (elite ? 1.2 : 1);
     const coinMul = (mod?.coins ?? 1) * (elite ? 2.5 : 1) * (champ ? 10 : 1) * (this.summoned ? 0.5 : 1);
     this.coins = d.coins * coinScale(wave) * coinMul;
     this.xp = d.xp * xpScale(wave) * (elite ? 2.5 : 1) * (champ ? 8 : 1) * (this.summoned ? 0.5 : 1);
-    this.speed = d.speed * (0.9 + Math.random() * 0.2) * (mod?.speed ?? 1) * (this.affix === 'swift' ? 1.45 : 1) * Stat.enemySpeedMul() * (champ ? 0.9 : 1) * marchScale(wave);
+    this.speed = d.speed * (0.9 + Math.random() * 0.2) * (mod?.speed ?? 1) * (this.affix === 'swift' ? 1.45 : 1) * Stat.enemySpeedMul() * (champ ? 0.9 : 1) * marchScale(wave) * Diff.now(wave).speed;
     this.interval = d.interval;
     this.scale = d.scale * (champ ? 1.45 : 1) * (elite ? 1.12 : 1);
     this.slowImmune = !!d.slowImmune || !!d.boss;
@@ -403,7 +406,7 @@ export class Enemy implements Target {
       // Never skip past a ward phase, however hard the hit.
       this.hp = this.maxHp * phase;
       this.wardPhase++;
-      this.raiseWard(this.d.boss ? 3 + Math.floor(this.wave / 30) : 2);
+      this.raiseWard(Math.max(1, Math.round((this.d.boss ? 3 + Math.floor(this.wave / 30) : 2) * Diff.now(this.wave).ward)));
       return;
     }
     if (this.shieldHp > 0) {
@@ -494,7 +497,7 @@ export class Enemy implements Target {
     if (this.d.undead) burst(this.x, 1 + this.flyH, this.z, 0x9affc8, 8, { speed: 2, up: 3, glow: true });
     Sfx.at('die', this.x, this.z);
     if (this.d.bomb) explode(this.x, this.z, this.d.bomb.radius, this.dmg + this.d.bomb.dmg * dmgScale(this.wave) * 0.6, 'enemies');
-    if (this.affix === 'explosive') explode(this.x, this.z, 2.6, 30 * dmgScale(this.wave), 'defenders');
+    if (this.affix === 'explosive') explode(this.x, this.z, 2.6, 30 * foeDmg(this.wave), 'defenders');
     if (this.isBoss) {
       G.shake = Math.max(G.shake, 0.6);
       hitStop(0.2);
@@ -634,7 +637,7 @@ export class Enemy implements Target {
         this.slamWind -= dt;
         if (this.slamWind <= 0) {
           this.swingT = 0.35;
-          const dmg = s.dmg * dmgScale(this.wave);
+          const dmg = s.dmg * foeDmg(this.wave);
           for (const u of defenders()) {
             if (!u.alive || Math.hypot(u.x - this.x, u.z - this.z) > s.radius) continue;
             u.damage(dmg, 'melee', this);
@@ -705,7 +708,7 @@ export class Enemy implements Target {
     const [ax, az] = aimPoint(this.x, this.z, t);
     const dist = Math.hypot(ax - this.x, az - this.z);
     const L = this.d.lob!;
-    Proj.boulder(this.x, 2.2 * this.scale, this.z, ax, az, L.dmg * dmgScale(this.wave), L.splash, Math.max(0.9, dist / 11), true, this.type === 'giant' || this.type === 'jarl');
+    Proj.boulder(this.x, 2.2 * this.scale, this.z, ax, az, L.dmg * foeDmg(this.wave), L.splash, Math.max(0.9, dist / 11), true, this.type === 'giant' || this.type === 'jarl');
     Sfx.at('swing', this.x, this.z);
   }
 
@@ -975,7 +978,7 @@ export class Enemy implements Target {
     const cap = 60 + this.wave * 28;
     let take = Math.min(cap, St.market.pile);
     St.market.pile -= take;
-    const purse = Math.min(cap - take, Math.floor(G.coins * 0.15));
+    const purse = Math.min(cap - take, Math.floor(G.coins * 0.15 * Diff.now(this.wave).steal));
     G.coins -= purse;
     take = Math.round(take + purse);
     this.loot = take;
@@ -1038,7 +1041,7 @@ export class Enemy implements Target {
     const d = this.d;
     if (d.bomb) {
       this.exploded = true;
-      explode(this.x, this.z, d.bomb.radius, d.bomb.dmg * dmgScale(this.wave), 'defenders');
+      explode(this.x, this.z, d.bomb.radius, d.bomb.dmg * foeDmg(this.wave), 'defenders');
       this.alive = false;
       this.hp = 0;
       this.deathT = 0;

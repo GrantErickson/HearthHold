@@ -84,6 +84,7 @@
             <li>Five acts, 100 waves, ten bosses. Don't let the keep fall!</li>
           </ul>
         </div>
+        <div class="diff" data-diff></div>
         <form class="dev insider" id="insiderForm" hidden autocomplete="off">
           <label class="dev-title" for="insiderCode">🔑 Insider code</label>
           <div class="dev-row">
@@ -120,6 +121,7 @@
             <label class="vol-row"><span>Effects</span><input type="range" data-vol="sfx" min="0" max="100" step="5" /><b data-vol-val="sfx">80%</b></label>
             <p class="vol-note" hidden>Sound is muted. Moving a slider turns it back on.</p>
           </div>
+          <div class="diff in-game" data-diff></div>
           <button class="btn" id="btnRestart">Restart this wave</button>
           <button class="btn" id="btnMenu">Main menu</button>
         </div>
@@ -138,11 +140,32 @@
       </div>
     </section>
 
+    <section class="screen" id="suggest" hidden>
+      <div class="panel">
+        <div class="crest" aria-hidden="true">🏆</div>
+        <h2>Too easy?</h2>
+        <p class="tag" id="suggestSub">Five waves in a row without a scratch!</p>
+        <div class="suggest-card" id="suggestCard">
+          <span class="suggest-ico" id="suggestIco" aria-hidden="true">🔥</span>
+          <span class="suggest-text"><b id="suggestName">Veteran</b><span id="suggestBlurb"></span></span>
+        </div>
+        <div class="stack">
+          <button class="btn primary" id="btnHarder">Make it harder</button>
+          <button class="btn" id="btnStay">No thanks</button>
+        </div>
+        <p class="foot">If you say no, you won't be asked again this game. You can change the difficulty any time in the pause menu.</p>
+      </div>
+    </section>
+
     <section class="screen" id="over" hidden>
       <div class="panel">
         <div class="crest" aria-hidden="true">🔥</div>
         <h2 id="overTitle">The keep has fallen</h2>
         <p class="stats" id="overStats"></p>
+        <div class="ease" id="overEase" hidden>
+          <p>This siege is a tough one. Want to try it a little easier?</p>
+          <button class="btn ease-btn" id="btnEasier">Retry on Squire</button>
+        </div>
         <div class="stack">
           <button class="btn primary" id="btnRetry">Retry wave</button>
           <button class="btn" id="btnNew2">New game</button>

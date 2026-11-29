@@ -11,6 +11,7 @@ import { on } from './events';
 import { camera, engine } from './engine';
 import { UI } from './ui';
 import { clamp } from './util';
+import { Diff } from './difficulty';
 
 /**
  * Late-game pressure that the walls can't handle on their own:
@@ -115,7 +116,9 @@ function tunnelSpot(): { x: number; z: number } {
 
 function planTunnels(w: number): void {
   tunnels.length = 0;
-  const n = tunnelCount(w);
+  // Difficulty scales the count; the fraction left over is a chance of one more.
+  const want = tunnelCount(w) * Diff.now(w).tunnels;
+  const n = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0);
   let at = 11 + Math.random() * 8;
   for (let i = 0; i < n; i++) {
     tunnels.push({ x: 0, z: 0, at, t: 0, state: 'wait', types: tunnelParty(w), fxT: 0, undead: actOf(w) === 3 });
