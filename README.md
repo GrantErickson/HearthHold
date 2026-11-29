@@ -82,8 +82,9 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 - **Abilities:** Q Whirlwind · E War Cry · R Meteor · F Bastion (or the buttons).
 - **Perks and relics:** L or click the level badge, then 1/2/3.
 - **Game speed:** `[` and `]` or the speed button. **Call wave early:** Space.
-- **Zoom:** mouse wheel. **Pause:** Esc / P · **Mute:** M (the pause menu has
-  separate Music and Effects volume sliders)
+- **Zoom:** mouse wheel. **Pause:** Esc / P · **Mute:** M. The 🔊 button opens
+  a sound menu (mute, Music and Effects volume); the pause menu has the same
+  sliders.
 
 ## Project layout
 

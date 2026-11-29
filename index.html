@@ -40,7 +40,18 @@
       <div class="hud-right">
         <button class="iconbtn speed" id="speedBtn" aria-label="Game speed" title="Game speed ( [ and ] )">1×</button>
         <button class="iconbtn" id="pauseBtn" aria-label="Pause">❚❚</button>
-        <button class="iconbtn" id="muteBtn" aria-label="Toggle sound">🔊</button>
+        <button class="iconbtn" id="muteBtn" aria-label="Sound" aria-haspopup="dialog" aria-expanded="false" aria-controls="soundPop" title="Sound (M to mute)">🔊</button>
+      </div>
+      <div class="sound-pop" id="soundPop" role="dialog" aria-label="Sound" hidden>
+        <div class="sound-head">
+          <span>Sound</span>
+          <button type="button" class="snd-mute" id="sndMute" aria-pressed="false">🔇 Mute</button>
+        </div>
+        <div class="vol">
+          <label class="vol-row"><span>Music</span><input type="range" data-vol="music" min="0" max="100" step="5" /><b data-vol-val="music">80%</b></label>
+          <label class="vol-row"><span>Effects</span><input type="range" data-vol="sfx" min="0" max="100" step="5" /><b data-vol-val="sfx">80%</b></label>
+          <p class="vol-note" hidden>Sound is muted. Moving a slider turns it back on.</p>
+        </div>
       </div>
       <div class="abilities" id="abilities"></div>
       <div class="devbar" id="devbar" hidden></div>
@@ -105,9 +116,9 @@
         <div class="stack">
           <button class="btn primary" id="btnResume">Resume</button>
           <div class="vol">
-            <label class="vol-row"><span>Music</span><input type="range" id="volMusic" min="0" max="100" step="5" /><b id="volMusicVal">80%</b></label>
-            <label class="vol-row"><span>Effects</span><input type="range" id="volSfx" min="0" max="100" step="5" /><b id="volSfxVal">80%</b></label>
-            <p class="vol-note" id="volNote" hidden>Sound is muted. Moving a slider turns it back on.</p>
+            <label class="vol-row"><span>Music</span><input type="range" data-vol="music" min="0" max="100" step="5" /><b data-vol-val="music">80%</b></label>
+            <label class="vol-row"><span>Effects</span><input type="range" data-vol="sfx" min="0" max="100" step="5" /><b data-vol-val="sfx">80%</b></label>
+            <p class="vol-note" hidden>Sound is muted. Moving a slider turns it back on.</p>
           </div>
           <button class="btn" id="btnRestart">Restart this wave</button>
           <button class="btn" id="btnMenu">Main menu</button>

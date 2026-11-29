@@ -67,9 +67,11 @@ no accounts.** Progress is stored only in the player's browser.
   separate compressors, so a busy fight can't squash the music; a limiter on the
   sum catches the loudest peaks. The keep's
   heartbeat sounds when it is low. No sound is scheduled until a user gesture
-  has started the audio context. Pause menu: Music and Effects volume sliders
-  (0–100%, starting at 80%, saved on the device); M or the speaker button mutes
-  everything, and moving a slider while muted turns the sound back on.
+  has started the audio context. Music and Effects volume sliders (0–100%,
+  starting at 80%, saved on the device) are in the pause menu and in the sound
+  menu that the speaker button opens, beside a Mute toggle. The game keeps
+  running while that menu is open; a tap elsewhere, Esc or pausing closes it.
+  M mutes everything, and moving a slider while muted turns the sound back on.
 - **Music** (`src/music.ts`) is synthesized too: pads, Karplus–Strong lute,
   harp and hammered dulcimer, flute, tin whistle, clarinet, fiddle, cello, horns,
   a hurdy-gurdy drone, brass with an opening filter, string ostinato and

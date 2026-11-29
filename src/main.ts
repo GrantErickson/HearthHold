@@ -394,7 +394,8 @@ function boot(): void {
       else if (e.code === 'Escape' || e.code === 'KeyL') UI.closeChoices();
       return;
     }
-    if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (e.code === 'Escape' && UI.soundOpen) UI.closeSoundMenu();
+    else if (e.code === 'Escape' || e.code === 'KeyP') {
       if (G.paused && inGame()) resume();
       else pause();
     } else if (e.code === 'KeyM') toggleMute();

@@ -307,6 +307,32 @@ function initJumpPanel(jump: UIHandlers['jump']): void {
   refreshInsider();
 }
 
+/** The sound menu's own wiring: the mute toggle, and closing it on a tap elsewhere or a resize. */
+function initSoundMenu(h: UIHandlers): void {
+  const pop = $('soundPop');
+  const btn = $('muteBtn');
+  $('sndMute').addEventListener('click', (e) => {
+    e.stopPropagation();
+    Sfx.unlock();
+    h.toggleMute();
+    if (!Sfx.isMuted()) Sfx.play('click');
+  });
+  pop.addEventListener('pointerdown', (e) => e.stopPropagation());
+  // A tap outside closes the menu. On the game itself the tap stops there, so closing the menu doesn't walk the hero.
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (pop.hidden) return;
+      const t = e.target as Node | null;
+      if (t && (pop.contains(t) || btn.contains(t))) return;
+      UI.closeSoundMenu();
+      if (t instanceof HTMLCanvasElement) e.stopPropagation();
+    },
+    true,
+  );
+  window.addEventListener('resize', () => UI.closeSoundMenu());
+}
+
 export const UI = {
   init(h: UIHandlers): void {
     handlers = h;
@@ -314,7 +340,7 @@ export const UI = {
       'hud', 'coinPill', 'coinVal', 'carryPill', 'carryVal', 'hpPill', 'hpBar', 'lvlPill', 'lvlVal', 'xpBar', 'lvlNew', 'objective', 'objText', 'buffs',
       'waveCard', 'waveAct', 'waveTitle', 'waveSub', 'waveMod', 'waveBar', 'callBtn', 'keepCard', 'keepBar', 'bossCard', 'bossName', 'bossBar', 'bossShield',
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnHow', 'how', 'btnResume',
-      'btnRestart', 'btnMenu', 'volMusic', 'volMusicVal', 'volSfx', 'volSfxVal', 'volNote', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
+      'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
     ];
     els = {};
@@ -341,25 +367,30 @@ export const UI = {
     click('btnResume', h.resume);
     click('btnRestart', h.retry);
     click('btnMenu', h.toMenu);
-    // Volume sliders. Moving one while muted turns the sound back on; effects play a sample of the new level.
-    for (const [id, kind] of [['volMusic', 'music'], ['volSfx', 'sfx']] as const) {
-      const input = els[id] as HTMLInputElement;
+    // Volume sliders (sound menu and pause screen). Moving one while muted turns the sound back on; effects play a
+    // sample of the new level.
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[data-vol]')) {
+      const kind = input.dataset.vol as 'music' | 'sfx';
       input.addEventListener('input', () => {
+        // Read the level first: unmuting refreshes every slider, and Safari doesn't focus a slider you drag, so the
+        // refresh would put this one back where it was.
+        const v = Number(input.value) / 100;
         Sfx.unlock();
         if (Sfx.isMuted()) h.toggleMute();
-        Sfx.setVolume(kind, Number(input.value) / 100);
+        Sfx.setVolume(kind, v);
         UI.refreshSound();
       });
       input.addEventListener('change', () => {
         if (kind === 'sfx') Sfx.play('coin');
       });
     }
+    initSoundMenu(h);
     click('btnRetry', h.retry);
     click('btnNew2', h.newGame);
     click('btnEndless', h.endless);
     click('btnNew3', h.newGame);
     click('pauseBtn', h.pause);
-    click('muteBtn', h.toggleMute);
+    click('muteBtn', () => UI.toggleSoundMenu());
     click('speedBtn', () => h.cycleSpeed(1));
     click('callBtn', () => Waves.callEarly());
     click('lvlPill', () => UI.openChoices());
@@ -427,14 +458,45 @@ export const UI = {
   refreshSound(): void {
     const m = Sfx.isMuted();
     setText(els.muteBtn, m ? '🔇' : '🔊');
-    for (const [id, kind] of [['volMusic', 'music'], ['volSfx', 'sfx']] as const) {
-      const pct = Math.round(Sfx.volume(kind) * 100);
-      const input = els[id] as HTMLInputElement;
+    setText(els.sndMute, m ? '🔊 Unmute' : '🔇 Mute');
+    els.sndMute.setAttribute('aria-pressed', String(m));
+    els.sndMute.classList.toggle('on', m);
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[data-vol]')) {
+      const pct = Math.round(Sfx.volume(input.dataset.vol as 'music' | 'sfx') * 100);
       if (document.activeElement !== input) input.value = String(pct);
       input.style.setProperty('--fill', `${pct}%`);
-      setText(els[id + 'Val'], `${pct}%`);
     }
-    els.volNote.hidden = !m;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-vol-val]')) {
+      setText(b, `${Math.round(Sfx.volume(b.dataset.volVal as 'music' | 'sfx') * 100)}%`);
+    }
+    for (const n of document.querySelectorAll<HTMLElement>('.vol-note')) n.hidden = !m;
+  },
+
+  /** True while the sound menu under the speaker button is open. */
+  get soundOpen(): boolean {
+    return !els.soundPop.hidden;
+  },
+
+  /** The speaker button: open or close the sound menu (mute, music and effects volume). The game keeps running. */
+  toggleSoundMenu(): void {
+    if (UI.soundOpen) {
+      UI.closeSoundMenu();
+      return;
+    }
+    const r = els.muteBtn.getBoundingClientRect();
+    const pop = els.soundPop;
+    pop.style.top = `${Math.round(r.bottom + 10)}px`;
+    pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    pop.style.setProperty('--caret', `${Math.round(r.width / 2)}px`);
+    pop.hidden = false;
+    els.muteBtn.setAttribute('aria-expanded', 'true');
+    UI.refreshSound();
+  },
+
+  closeSoundMenu(): void {
+    if (els.soundPop.hidden) return;
+    els.soundPop.hidden = true;
+    els.muteBtn.setAttribute('aria-expanded', 'false');
   },
 
   refreshSpeed(): void {
@@ -444,6 +506,7 @@ export const UI = {
 
   showScreen(id: ScreenId | null): void {
     screen = id;
+    if (id) UI.closeSoundMenu();
     if (id === 'pause') heroSheet();
     for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== id;
   },
