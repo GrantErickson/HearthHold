@@ -11,7 +11,7 @@ import { burst, pop } from './fx';
 import { Env, type PLight } from './env';
 import { easeOutBack } from './util';
 import { isMarch } from './mode';
-import { MARCH } from './march/layout';
+import { BASE_NORTH, fortN, fortS, lineZ } from './march/layout';
 
 export interface Rect {
   x: number;
@@ -41,6 +41,8 @@ export interface ResNode {
 }
 
 export const nodes: ResNode[] = [];
+/** A phone or tablet: lighter land tiles. */
+export let lowSpecMap = false;
 const reserved: Rect[] = [];
 const rng = mulberry32(1337);
 
@@ -61,7 +63,7 @@ type Pt = [number, number];
 const ROADS: { pts: Pt[]; w: number }[] = [
   { pts: [[0, -70], [0, -26], [0, -3]], w: 3.4 },
   // The March North: on from behind the fortress into the raider lands.
-  ...(isMarch ? [{ pts: [[0, -78], [0, MARCH.north - 6]] as Pt[], w: 3.0 }] : []),
+  ...(isMarch ? [{ pts: [[0, fortN(1) + 2], [0, BASE_NORTH]] as Pt[], w: 3.0 }] : []),
   { pts: [[-3, 1], [-9, 2.6], [-16, 3.5]], w: 2.4 },
   { pts: [[3, 1], [9, 2.6], [18, 3]], w: 2.4 },
   { pts: [[-4, 6], [-11, 17.5]], w: 2 },
@@ -82,12 +84,12 @@ function nearRoad(x: number, z: number, margin: number): boolean {
 const inZone = (x: number, z: number, zn: { x0: number; x1: number; z0: number; z1: number }, m = 0) =>
   x > zn.x0 - m && x < zn.x1 + m && z > zn.z0 - m && z < zn.z1 + m;
 
-// Ground texture covers x −80…80, and z −95…65 (centred on z = −15), or for the March North's longer map
-// z −165…65 (centred on z = −50).
+// Ground texture covers x −80…80, and z −95…65 (centred on z = −15). The March North lays each land
+// further north on a tile of its own as it opens (land()).
 const GW = 160;
-const GD = isMarch ? 230 : 160;
-const GZ = isMarch ? -50 : -15;
-/** The far north edge of the map (Classic's field, or the March North's raider lands). */
+const GD = 160;
+const GZ = -15;
+/** The far north edge of the map laid out at boot (Classic's field, or the March North's first land). */
 const north = (): number => CFG.map.minZ;
 
 function paintGround(px: number): THREE.CanvasTexture {
@@ -133,18 +135,17 @@ function paintGround(px: number): THREE.CanvasTexture {
   // trodden yard between the wall and the towers
   blot(-30, WZ + 0.5, 30, WZ + 9, 120, ['rgba(150,128,86,0.28)', 'rgba(130,112,76,0.25)'], 1, 2.5);
   if (isMarch) {
-    // The raider lands beyond the fortress: dustier, trampled.
-    const F = MARCH.fort;
-    rect(-31, N - 2, 31, F.s, 'rgba(150,118,72,0.16)');
-    blot(-31, N - 2, 31, F.s, 160, ['rgba(160,128,80,0.3)', 'rgba(120,100,64,0.28)', 'rgba(170,150,96,0.25)'], 1.5, 3.8);
+    // The Warlord's ground beyond his fortress: dustier, trampled.
+    const s = fortS(1);
+    const n = fortN(1);
+    const L1 = lineZ(1);
+    rect(-31, N - 2, 31, s, 'rgba(150,118,72,0.16)');
+    blot(-31, N - 2, 31, s, 90, ['rgba(160,128,80,0.3)', 'rgba(120,100,64,0.28)', 'rgba(170,150,96,0.25)'], 1.5, 3.8);
     // The fortress courtyard, beaten bare, and the yard behind the second wall line.
-    rect(F.w, F.n, F.e, F.s, 'rgba(130,100,62,0.4)');
-    blot(F.w, F.n, F.e, F.s, 60, ['rgba(110,84,52,0.35)', 'rgba(150,120,80,0.3)'], 0.8, 2.2);
-    blot(-30, MARCH.front2 + 0.5, 30, MARCH.front2 + 9, 120, ['rgba(150,128,86,0.28)', 'rgba(130,112,76,0.25)'], 1, 2.5);
-    rect(-30, MARCH.front2 - 1, 30, MARCH.front2 + 1, 'rgba(120,95,60,0.45)');
-    // The gold outpost's gravel.
-    const o = MARCH.outpost;
-    blot(o.x - 9, o.z - 5, o.x + 10, o.z + 5, 120, ['rgba(168,138,96,0.5)', 'rgba(140,118,86,0.45)', 'rgba(182,152,100,0.45)'], 0.4, 1.3);
+    rect(-13, n, 13, s, 'rgba(130,100,62,0.4)');
+    blot(-13, n, 13, s, 70, ['rgba(110,84,52,0.35)', 'rgba(150,120,80,0.3)'], 0.8, 2.2);
+    blot(-30, L1 + 0.5, 30, L1 + 9, 120, ['rgba(150,128,86,0.28)', 'rgba(130,112,76,0.25)'], 1, 2.5);
+    rect(-30, L1 - 1, 30, L1 + 1, 'rgba(120,95,60,0.45)');
   }
   // forest floor
   const f = ZONES.forest;
@@ -201,8 +202,8 @@ function paintGround(px: number): THREE.CanvasTexture {
   // wall foundation strip
   rect(-30, WZ - 1, 30, WZ + 1, 'rgba(120,95,60,0.45)');
   if (isMarch) {
-    for (let i = 0; i < 200; i++) {
-      const z = MARCH.north - 6 + r() * (MARCH.fort.n + 2 - (MARCH.north - 6));
+    for (let i = 0; i < 40; i++) {
+      const z = BASE_NORTH + r() * (fortN(1) + 2 - BASE_NORTH);
       const [qx, qz] = c2((r() - 0.5) * 2.4, z);
       g.fillStyle = r() < 0.5 ? 'rgba(150,120,80,0.3)' : 'rgba(220,196,150,0.25)';
       g.fillRect(qx, qz, (0.25 + r() * 0.3) * S, (0.2 + r() * 0.2) * S);
@@ -238,27 +239,29 @@ function scatter(x0: number, x1: number, z0: number, z1: number, spacing: number
   return pts;
 }
 
-function addNode(type: ResType, x: number, z: number, variant: number, active: boolean): void {
+function addNode(type: ResType, x: number, z: number, variant: number, active: boolean, rand: () => number = rng): ResNode {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
-  group.rotation.y = rng() * Math.PI * 2;
+  group.rotation.y = rand() * Math.PI * 2;
   const geo = type === 'wood' ? treeGeo(variant) : type === 'stone' ? rockGeo(variant) : type === 'gold' ? goldGeo(variant) : crystalGeo(variant);
   const full = makeMesh(geo, true, true, type === 'wood' ? Mat.foliage : Mat.vc);
   const stump = makeMesh(type === 'wood' ? stumpGeo() : type === 'crystal' ? crystalStubGeo() : pebbleGeo(), false);
   stump.visible = false;
-  const baseScale = type === 'wood' ? 0.9 + rng() * 0.3 : 0.85 + rng() * 0.25;
+  const baseScale = type === 'wood' ? 0.9 + rand() * 0.3 : 0.85 + rand() * 0.25;
   full.scale.setScalar(baseScale);
   group.add(full, stump);
   group.visible = active;
   scene.add(group);
-  nodes.push({
+  const n: ResNode = {
     type, x, z, r: type === 'wood' ? 0.45 : 0.95 * baseScale, units: CFG.res[type].units,
     state: active ? 'grown' : 'hidden', timer: 0, group, full, stump, baseScale, grow: active ? 1 : 0, shake: 0, reservedBy: null,
-  });
+  };
+  nodes.push(n);
+  return n;
 }
 
-function addInstanced(geo: THREE.BufferGeometry, pts: Pt[], scaleMin: number, scaleMax: number, cast: boolean, mat: THREE.Material = Mat.foliage): void {
-  if (!pts.length) return;
+function addInstanced(geo: THREE.BufferGeometry, pts: Pt[], scaleMin: number, scaleMax: number, cast: boolean, mat: THREE.Material = Mat.foliage, rand: () => number = rng): THREE.InstancedMesh | null {
+  if (!pts.length) return null;
   const im = new THREE.InstancedMesh(geo, mat, pts.length);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -266,15 +269,209 @@ function addInstanced(geo: THREE.BufferGeometry, pts: Pt[], scaleMin: number, sc
   const p = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   pts.forEach(([x, z], i) => {
-    const k = scaleMin + rng() * (scaleMax - scaleMin);
-    q.setFromAxisAngle(up, rng() * Math.PI * 2);
+    const k = scaleMin + rand() * (scaleMax - scaleMin);
+    q.setFromAxisAngle(up, rand() * Math.PI * 2);
     m.compose(p.set(x, 0, z), q, s.set(k, k, k));
     im.setMatrixAt(i, m);
   });
   im.castShadow = cast;
   im.receiveShadow = true;
   scene.add(im);
+  return im;
 }
+
+// ───────────────────────────── The March North's lands ─────────────────────────────
+
+/** One land of the March North, laid out on a ground tile of its own when it opens. */
+export interface LandSpec {
+  /** South and north edges of the tile (z0 > z1). */
+  z0: number;
+  z1: number;
+  seed: number;
+  /** A wash over the ground (whose land it is), or null. */
+  tint: string | null;
+  /** Bare earth (fortress courtyards). */
+  bare: Rect[];
+  /** A wall line's foundation and the trodden yard behind it. */
+  line: number | null;
+  /** Gravel round ore veins. */
+  gravel: Rect[];
+  /** Roads, as polylines. */
+  roads: Pt[][];
+  /** Kept clear of bushes, grass and trees. */
+  clear: Rect[];
+  /** Harvestable trees and ore, out beyond the walls (the hero's, and forward workers'). */
+  groves: { x0: number; x1: number; z0: number; z1: number; n: number }[];
+  veins: { type: ResType; x0: number; x1: number; z0: number; z1: number; n: number }[];
+  /** The edge of the known world: forest and mountains across the north end. */
+  horizon: boolean;
+}
+
+/** Lay a land out. Returns a handle to take it away again (the horizon, when the next land opens). */
+export function land(spec: LandSpec): { dispose(): void } {
+  const r = mulberry32(spec.seed);
+  const objs: THREE.Object3D[] = [];
+  const add = <T extends THREE.Object3D | null>(o: T): T => {
+    if (o) objs.push(o);
+    return o;
+  };
+  const low = lowSpecMap;
+  const depth = spec.z0 - spec.z1;
+  const zc = (spec.z0 + spec.z1) / 2;
+  const free = (x: number, z: number, m: number) => !spec.clear.some((q) => Math.abs(x - q.x) < q.hw + m && Math.abs(z - q.z) < q.hd + m);
+  const roadNear = (x: number, z: number, m: number) => spec.roads.some((pts) => pts.some((a, i) => i > 0 && distSeg(x, z, pts[i - 1], a) < 1.6 + m));
+
+  // The ground (north at the top of the canvas, as the valley's is).
+  const PX = low ? 640 : 1280;
+  const PZ = Math.round((PX * depth) / GW);
+  const S = PX / GW;
+  const c2 = (x: number, z: number): [number, number] => [((x + GW / 2) / GW) * PX, ((z - spec.z1) / depth) * PZ];
+  const cv = document.createElement('canvas');
+  cv.width = PX;
+  cv.height = PZ;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = '#5c973c';
+  g.fillRect(0, 0, PX, PZ);
+  const blot = (x0: number, z0: number, x1: number, z1: number, n: number, colors: string[], rmin: number, rmax: number) => {
+    for (let i = 0; i < n; i++) {
+      const [qx, qz] = c2(x0 + r() * (x1 - x0), z0 + r() * (z1 - z0));
+      g.fillStyle = colors[Math.floor(r() * colors.length)];
+      g.beginPath();
+      g.ellipse(qx, qz, (rmin + r() * (rmax - rmin)) * S, (rmin + r() * (rmax - rmin)) * S * 0.8, r() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  const rect = (x0: number, z0: number, x1: number, z1: number, col: string) => {
+    const [ax, az] = c2(x0, Math.min(z0, z1));
+    const [bx, bz] = c2(x1, Math.max(z0, z1));
+    g.fillStyle = col;
+    g.fillRect(ax, az, bx - ax, bz - az);
+  };
+  const per = depth / 160;
+  blot(-80, spec.z1, 80, spec.z0, Math.round(500 * per), ['rgba(80,140,52,0.5)', 'rgba(70,128,46,0.5)', 'rgba(96,152,60,0.45)'], 2, 6);
+  rect(-31, spec.z1, 31, spec.z0, '#78bd4c');
+  rect(-31, spec.z1, 31, spec.z0, 'rgba(190,190,90,0.22)');
+  blot(-31, spec.z1, 31, spec.z0, Math.round(300 * per), ['rgba(200,190,100,0.3)', 'rgba(150,170,80,0.3)', 'rgba(170,150,90,0.25)'], 1.5, 3.5);
+  if (spec.tint) {
+    rect(-80, spec.z1, 80, spec.z0, spec.tint);
+    blot(-31, spec.z1, 31, spec.z0, Math.round(160 * per), [spec.tint], 1.5, 4);
+  }
+  for (const b of spec.bare) {
+    rect(b.x - b.hw, b.z - b.hd, b.x + b.hw, b.z + b.hd, 'rgba(130,100,62,0.4)');
+    blot(b.x - b.hw, b.z - b.hd, b.x + b.hw, b.z + b.hd, 50, ['rgba(110,84,52,0.35)', 'rgba(150,120,80,0.3)'], 0.8, 2.2);
+  }
+  if (spec.line !== null) {
+    blot(-30, spec.line + 0.5, 30, spec.line + 9, 120, ['rgba(150,128,86,0.28)', 'rgba(130,112,76,0.25)'], 1, 2.5);
+    rect(-30, spec.line - 1, 30, spec.line + 1, 'rgba(120,95,60,0.45)');
+  }
+  for (const v of spec.gravel) blot(v.x - v.hw, v.z - v.hd, v.x + v.hw, v.z + v.hd, 110, ['rgba(168,138,96,0.5)', 'rgba(140,118,86,0.45)', 'rgba(182,152,100,0.45)'], 0.4, 1.3);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const pts of spec.roads) {
+    for (const [col, extra] of [['#a88b5c', 0.7], ['#c9a874', 0]] as const) {
+      g.strokeStyle = col;
+      g.lineWidth = (3 + extra) * S;
+      g.beginPath();
+      pts.forEach(([x, z], i) => {
+        const [qx, qz] = c2(x, z);
+        if (i) g.lineTo(qx, qz);
+        else g.moveTo(qx, qz);
+      });
+      g.stroke();
+    }
+  }
+  const grain = Math.round(14000 * (PX / 1024) ** 2 * (depth / GW));
+  for (let i = 0; i < grain; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
+    g.fillRect(r() * PX, r() * PZ, 1.5 + r() * 2.5, 1.5 + r() * 2.5);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mat = groundMaterial(tex);
+  const ground = add(new THREE.Mesh(ensureEmit(new THREE.PlaneGeometry(GW, depth)), mat));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, 0, zc);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Mountains down both sides, forest between them and the field.
+  for (let z = spec.z1 + 4; z <= spec.z0; z += 11) {
+    for (const sx of [-1, 1]) {
+      const m = add(makeMesh(mountainGeo(Math.floor(r() * 3)), false, false));
+      m.position.set(sx * (45 + r() * 6), 0, z + r() * 4);
+      scene.add(m);
+    }
+  }
+  const k = low ? 0.6 : 1;
+  const border: Pt[] = [];
+  const band = (x0: number, x1: number, z0: number, z1: number, n: number) => {
+    for (let i = 0; i < n; i++) border.push([x0 + r() * (x1 - x0), z0 + r() * (z1 - z0)]);
+  };
+  band(-40, -31, spec.z1, spec.z0, 200 * k * (depth / 138));
+  band(31, 40, spec.z1, spec.z0, 200 * k * (depth / 138));
+  if (spec.horizon) {
+    band(-31, 31, spec.z1, spec.z1 + 14, 120 * k);
+    for (let x = -36; x <= 36; x += 12) {
+      const m = add(makeMesh(mountainGeo(Math.floor(r() * 3)), false, false));
+      m.position.set(x + r() * 4, 0, spec.z1 - 6 - r() * 5);
+      scene.add(m);
+    }
+  }
+  add(addInstanced(treeGeo(0), border.filter((_, i) => i % 2 === 0), 1.0, 1.5, true, Mat.foliage, r));
+  add(addInstanced(treeGeo(2), border.filter((_, i) => i % 2 === 1), 1.0, 1.6, true, Mat.foliage, r));
+
+  // Bushes and grass on the field, clear of the fortress, the pads and the roads.
+  const bushes: Pt[] = [];
+  for (let i = 0; i < 400 && bushes.length < Math.round(60 * per); i++) {
+    const x = -30 + r() * 60;
+    const z = spec.z1 + r() * depth;
+    if (free(x, z, 0.8) && !roadNear(x, z, 0.5)) bushes.push([x, z]);
+  }
+  add(addInstanced(bushGeo(0), bushes.filter((_, i) => i % 2 === 0), 0.8, 1.3, true, Mat.foliage, r));
+  add(addInstanced(bushGeo(1), bushes.filter((_, i) => i % 2 === 1), 0.8, 1.2, true, Mat.foliage, r));
+  const n = Math.round((low ? 1300 : 3200) * (depth / 105) * 0.7);
+  const grass: Pt[][] = [[], [], []];
+  for (let tries = 0; grass[0].length + grass[1].length + grass[2].length < n && tries < n * 4; tries++) {
+    const x = -30.5 + r() * 61;
+    const z = spec.z1 + r() * depth;
+    if (!free(x, z, 0.2) || roadNear(x, z, 0.3)) continue;
+    if (spec.line !== null && Math.abs(z - spec.line) < 1.3) continue;
+    const v = r() < 0.12 ? 2 : r() < 0.5 ? 1 : 0;
+    grass[v].push([x, z]);
+  }
+  grass.forEach((p, v) => add(addInstanced(grassGeo(v), p, 0.8, 1.5, false, Mat.grass, r)));
+
+  // Trees and ore out on the field: the hero's to gather (and workers' sent forward).
+  const spots: Pt[] = [];
+  const place = (x0: number, x1: number, z0: number, z1: number, spacing: number, max: number): Pt[] => {
+    const pts: Pt[] = [];
+    for (let i = 0; i < 600 && pts.length < max; i++) {
+      const x = x0 + r() * (x1 - x0);
+      const z = z0 + r() * (z1 - z0);
+      if (!free(x, z, 0.9) || roadNear(x, z, 0.6)) continue;
+      if (spots.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < spacing * spacing)) continue;
+      pts.push([x, z]);
+      spots.push([x, z]);
+    }
+    return pts;
+  };
+  for (const gr of spec.groves) for (const [x, z] of place(gr.x0, gr.x1, gr.z0, gr.z1, 2.4, gr.n)) addNode('wood', x, z, Math.floor(r() * TREE_VARIANTS), true, r).far = true;
+  for (const v of spec.veins) for (const [x, z] of place(v.x0, v.x1, v.z0, v.z1, 2.7, v.n)) addNode(v.type, x, z, Math.floor(r() * 3), true, r).far = true;
+
+  return {
+    dispose(): void {
+      for (const o of objs) scene.remove(o);
+      // Free the GPU side a little later: the shaders may still be warming up (loading a game lays the horizon out again).
+      window.setTimeout(() => {
+        tex.dispose();
+        mat.dispose();
+        ground.geometry.dispose();
+      }, 8000);
+    },
+  };
+}
+
 
 const flames: THREE.Mesh[] = [];
 let caveLight: PLight | null = null;
@@ -299,6 +496,7 @@ export const World = {
     reserved.push(...reservedRects);
     reserved.push({ x: CAVE_POS.x, z: CAVE_POS.z, hw: 4.2, hd: 1.6 });
 
+    lowSpecMap = lowSpec;
     const ground = new THREE.Mesh(ensureEmit(new THREE.PlaneGeometry(GW, GD)), groundMaterial(paintGround(lowSpec ? 1024 : 2048)));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, 0, GZ);
@@ -316,14 +514,6 @@ export const World = {
     for (const [x, z] of scatter(gd.x0, gd.x1, gd.z0, gd.z1, 3.0, 10, 0.9)) addNode('gold', x, z, Math.floor(rng() * 3), false);
     const cr = ZONES.crystal;
     for (const [x, z] of scatter(cr.x0, cr.x1, cr.z0, cr.z1, 3.0, 9, 0.9)) addNode('crystal', x, z, Math.floor(rng() * 3), false);
-    if (isMarch) {
-      // The raider lands: a grove in the west, and the rich gold vein the outpost is built round.
-      const before = nodes.length;
-      for (const [x, z] of scatter(-29, -17.5, MARCH.north + 4, MARCH.front2 - 7, 2.4, 18, 1.0)) addNode('wood', x, z, Math.floor(rng() * TREE_VARIANTS), true);
-      const o = MARCH.outpost;
-      for (const [x, z] of scatter(o.x - 8, o.x + 9, o.z - 3.8, o.z + 2.4, 2.7, 6, 0.8)) addNode('gold', x, z, Math.floor(rng() * 3), true);
-      for (let i = before; i < nodes.length; i++) nodes[i].far = true;
-    }
 
     this.grass(lowSpec);
   },
@@ -353,12 +543,13 @@ export const World = {
     const dn = N + 64;
     // Mountains framing the map
     const mts: [number, number, number][] = [];
-    for (let z = N - 32; z <= 62; z += 11) {
+    // The March North's map goes on north (each land brings its own mountains): nothing across its north edge.
+    for (let z = isMarch ? N + 2 : N - 32; z <= 62; z += 11) {
       mts.push([-45 - rng() * 6, z + rng() * 4, Math.floor(rng() * 3)]);
       mts.push([45 + rng() * 6, z + rng() * 4, Math.floor(rng() * 3)]);
     }
     for (let x = -36; x <= 36; x += 12) {
-      mts.push([x + rng() * 4, N - 26 - rng() * 5, Math.floor(rng() * 3)]);
+      if (!isMarch) mts.push([x + rng() * 4, N - 26 - rng() * 5, Math.floor(rng() * 3)]);
       mts.push([x + rng() * 4, 60 + rng() * 5, Math.floor(rng() * 3)]);
     }
     for (const [x, z, v] of mts) {
@@ -372,11 +563,12 @@ export const World = {
       for (let i = 0; i < n; i++) border.push([x0 + rng() * (x1 - x0), z0 + rng() * (z1 - z0)]);
     };
     const k = lowSpec ? 0.6 : 1;
-    const side = (54 - (N - 20)) / 138;
-    band(-40, -31, N - 20, 54, 200 * k * side);
-    band(31, 40, N - 20, 54, 200 * k * side);
+    const far = isMarch ? N : N - 20;
+    const side = (54 - far) / 138;
+    band(-40, -31, far, 54, 200 * k * side);
+    band(31, 40, far, 54, 200 * k * side);
     band(-31, 31, 41.5, 54, 110 * k);
-    band(-31, 31, N - 20, N - 7, 110 * k);
+    if (!isMarch) band(-31, 31, N - 20, N - 7, 110 * k);
     const a = border.filter((_, i) => i % 2 === 0);
     const b = border.filter((_, i) => i % 2 === 1);
     addInstanced(treeGeo(0), a, 1.0, 1.5, true);
@@ -387,21 +579,25 @@ export const World = {
     addInstanced(bushGeo(0), bushes.filter((_, i) => i % 2 === 0), 0.8, 1.3, true);
     addInstanced(bushGeo(1), bushes.filter((_, i) => i % 2 === 1), 0.8, 1.2, true);
 
-    // Raider camp beyond the north edge
-    for (const [x, z, ry] of [[-14, -70, 0.4], [-5, -72.5, -0.2], [7, -71, 0.3], [16, -69.5, -0.5], [-22, -68, 0.8], [24, -72, 0.2]] as const) {
-      const t = makeMesh(tentGeo());
-      t.position.set(x, 0, z + dn);
-      t.rotation.y = ry;
-      scene.add(t);
+    // Raider camp beyond the north edge (the March North's raiders are in the Warlord's fortress instead).
+    if (!isMarch) {
+      for (const [x, z, ry] of [[-14, -70, 0.4], [-5, -72.5, -0.2], [7, -71, 0.3], [16, -69.5, -0.5], [-22, -68, 0.8], [24, -72, 0.2]] as const) {
+        const t = makeMesh(tentGeo());
+        t.position.set(x, 0, z + dn);
+        t.rotation.y = ry;
+        scene.add(t);
+      }
+      for (const [x, z] of [[1.5, -68.5], [-18, -66.5], [20, -66]] as const) {
+        const fire = makeMesh(fireGeo(), false);
+        fire.position.set(x, 0, z + dn);
+        scene.add(fire);
+        flames.push(fire);
+        Env.addGlow(x, 0.8, z + dn, 0xff7a2a, 4, false);
+      }
     }
-    for (const [x, z] of [[1.5, -68.5], [-18, -66.5], [20, -66]] as const) {
-      const fire = makeMesh(fireGeo(), false);
-      fire.position.set(x, 0, z + dn);
-      scene.add(fire);
-      flames.push(fire);
-      Env.addGlow(x, 0.8, z + dn, 0xff7a2a, 4, false);
-    }
-    Env.addLight(1.5, 1.2, -68.5 + dn, 0xff8a3a, 6, 10, true);
+    // The camp's fire light (in the March North, the Warlord's courtyard: lights can't be added later).
+    if (isMarch) Env.addLight(0, 1.6, fortS(1) - 17.3, 0xff8a3a, 6, 12, true);
+    else Env.addLight(1.5, 1.2, -68.5 + dn, 0xff8a3a, 6, 10, true);
     Env.addLight(0, 5, 8.5, 0xffb060, 9, 16, false);
     Env.addLight(0, 3.2, WZ + 2.5, 0xff9a40, 8, 18, false);
     Env.addLight(-8, 3, 1.8, 0xffb060, 5, 11, false);
@@ -477,11 +673,13 @@ export const World = {
     return n.type;
   },
 
-  findForWorker(types: ResType[], x: number, z: number, who: object): ResNode | null {
+  /** The best node for a worker: the village's own (or, for one based away at `site`, the far lands' nodes in its reach). */
+  findForWorker(types: ResType[], x: number, z: number, who: object, site: { x: number; z: number; reach: number } | null = null): ResNode | null {
     let best: ResNode | null = null;
     let bs = Infinity;
     for (const n of nodes) {
-      if (n.state !== 'grown' || !types.includes(n.type) || n.far) continue;
+      if (n.state !== 'grown' || !types.includes(n.type)) continue;
+      if (site ? !n.far || Math.hypot(n.x - site.x, n.z - site.z) > site.reach : n.far) continue;
       if (n.reservedBy && n.reservedBy !== who) continue;
       const s = Math.hypot(n.x - x, n.z - z) - (n.type === 'crystal' ? 26 : n.type === 'gold' ? 14 : 0);
       if (s < bs) {

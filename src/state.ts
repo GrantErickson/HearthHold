@@ -1,3 +1,5 @@
+import { Hooks } from './hooks';
+
 export type ResType = 'wood' | 'stone' | 'gold' | 'crystal';
 export type EnemyType =
   | 'raider' | 'runner' | 'brute' | 'archer' | 'shield'
@@ -107,5 +109,5 @@ export function addCoins(n: number): void {
   G.stats.earned += n;
 }
 
-/** 1-based act number for a wave. */
-export const actOf = (w: number): number => Math.min(5, Math.max(1, Math.ceil(w / 20)));
+/** 1-based act number for a wave (a game mode can say otherwise: the March North's follows whose land it is). */
+export const actOf = (w: number): number => Hooks.act?.(w) ?? Math.min(5, Math.max(1, Math.ceil(w / 20)));

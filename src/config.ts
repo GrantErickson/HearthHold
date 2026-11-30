@@ -1,4 +1,5 @@
 import { actOf, type EnemyType, type ResType } from './state';
+import { Hooks } from './hooks';
 
 export type ModelKind = 'human' | 'wolf' | 'mammoth' | 'ram' | 'trebuchet' | 'bat' | 'drake' | 'dragon';
 
@@ -258,6 +259,8 @@ export const bossName = (w: number): string => {
   return 'Champions';
 };
 function bossOf(w: number): EnemyType {
+  const own = Hooks.boss?.(w);
+  if (own) return own;
   if (BOSSES[w]) return BOSSES[w];
   // Endless: cycle through the bosses.
   const list = Object.values(BOSSES);
@@ -448,6 +451,17 @@ function shuffle<T>(list: T[]): void {
   }
 }
 
+/** What the first 20 waves' fixed mix of raiders costs in threat points (a roster drawn for those waves spends as much). */
+function openingBudget(w: number): number {
+  const E = CFG.enemies;
+  let b = (3 + w * 1.5) * E.raider.cost;
+  if (w >= 4) b += Math.round((w - 3) * 0.9) * E.runner.cost;
+  if (w >= 6) b += Math.floor((w - 4) / 2) * E.brute.cost;
+  if (w >= 9) b += Math.round((w - 7) * 0.7) * E.archer.cost;
+  if (w >= 12) b += Math.round((w - 10) * 0.8) * E.shield.cost;
+  return b;
+}
+
 /** Enemy list for a wave, in spawn order. `more` scales the head count (difficulty). */
 export function composition(w: number, mod = '', more = 1): SpawnSpec[] {
   const types: EnemyType[] = [];
@@ -456,16 +470,18 @@ export function composition(w: number, mod = '', more = 1): SpawnSpec[] {
   };
   const m = MODS[mod];
   const countMul = (m?.count ?? 1) * more;
-  if (w <= 20) {
+  // A game mode's own roster (the March North's: whose land the enemies come from), else the act's.
+  const own = Hooks.roster?.(w) ?? null;
+  if (!own && w <= 20) {
     add('raider', Math.round((3 + w * 1.5) * countMul));
     if (w >= 4) add('runner', Math.round((w - 3) * 0.9 * countMul));
     if (w >= 6) add('brute', Math.floor(((w - 4) / 2) * countMul));
     if (w >= 9) add('archer', Math.round((w - 7) * 0.7 * countMul));
     if (w >= 12) add('shield', Math.round((w - 10) * 0.8 * countMul));
   } else {
-    const roster = ACTS[actOf(w) - 1].roster.filter(([, , first]) => w >= first);
+    const roster = (own ?? ACTS[actOf(w) - 1].roster).filter(([, , first]) => w >= first);
     const total = roster.reduce((s, [, wt]) => s + wt, 0);
-    let budget = (130 + 4.5 * (w - 20)) * countMul;
+    let budget = (w <= 20 ? openingBudget(w) : 130 + 4.5 * (w - 20)) * countMul;
     const cap = Math.round(95 * Math.min(1.4, countMul));
     while (budget > 0 && types.length < cap) {
       let r = Math.random() * total;
@@ -493,7 +509,7 @@ export function composition(w: number, mod = '', more = 1): SpawnSpec[] {
     bosses.push({ type: bossOf(w) });
     if (w > 100) bosses.push({ type: bossOf(w - 10) });
   } else if (w % 5 === 0 && w >= 15) {
-    const champs = CHAMPIONS[w] ?? CHAMPIONS[95];
+    const champs = Hooks.champions?.(w) ?? CHAMPIONS[w] ?? CHAMPIONS[95];
     for (const t of champs) bosses.push({ type: t, champion: t !== 'chieftain' });
   }
   bosses.forEach((b, i) => list.splice(Math.floor(list.length * (0.35 + i * 0.15)), 0, b));

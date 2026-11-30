@@ -4,7 +4,7 @@ import { G, actOf } from './state';
 import { CFG, ACTS, MODS, PERKS, RELICS, DIFFS, isBossWave, bossName } from './config';
 import { hero, capacity, maxHp, respawnIn, heroHurt } from './hero';
 import { Danger } from './threats';
-import { S } from './structures';
+import { seat } from './structures';
 import { Units } from './units';
 import { camps } from './camps';
 import { Waves, type WaveClearInfo } from './waves';
@@ -25,6 +25,7 @@ import { Diff, EASY_STREAK, answerHarder, offerEasier } from './difficulty';
 import { Input } from './input';
 import { Power } from './power';
 import type { Mode } from './mode';
+import { Hooks } from './hooks';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -809,7 +810,8 @@ export const UI = {
 
     const next = G.wavesCleared + 1;
     const w = G.phase === 'wave' ? G.wave : next;
-    setText(els.waveAct, `Act ${['I', 'II', 'III', 'IV', 'V'][actOf(w) - 1]} · ${ACTS[actOf(w) - 1].name}`);
+    // The March North's acts are whose land you're in, not a number in a row.
+    setText(els.waveAct, Hooks.act ? ACTS[actOf(w) - 1].name : `Act ${['I', 'II', 'III', 'IV', 'V'][actOf(w) - 1]} · ${ACTS[actOf(w) - 1].name}`);
     if (G.phase === 'build') {
       setText(els.waveTitle, G.endless ? `Wave ${next}` : `Wave ${next} of ${CFG.totalWaves}`);
       const running = Waves.timerRunning();
@@ -832,7 +834,9 @@ export const UI = {
     }
     els.waveCard.classList.toggle('fighting', G.phase === 'wave');
 
-    const kr = S.keep.hp / S.keep.maxHp;
+    // The keep's health, or the forward hall's in the March North (what the enemy is marching on).
+    const st = seat();
+    const kr = st.hp / st.maxHp;
     setWidth(els.keepBar, kr);
     els.keepCard.classList.toggle('danger', kr < 0.35);
 

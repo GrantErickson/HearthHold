@@ -223,14 +223,19 @@ const botBuys = (s: Slot): boolean => tearWalls || !s.id.startsWith('tear');
 /** How eager the bot is to buy a slot (lower = sooner). */
 function weight(s: Slot): number {
   if (s.destroyed) return 0.2;
-  // The March's battering ram and the Warlord's banner come first.
-  if (s.id === 'ram' || s.id === 'claim') return 0.3;
+  // The March's pads carry their land (and hold) in front: r3tower1, r2wcamp.
+  const id = s.id.replace(/^r\d+[we]?/, '');
+  // The March's battering ram, the lord's banner and a village to free come first; a catapult when there's money.
+  if (id === 'ram' || id === 'claim' || id === 'village') return 0.3;
+  if (id === 'catapult' && s.id !== 'catapult') return 0.9;
   if (s.temp) return 3;
-  if (s.id === 'keep') return 0.3;
-  if (s.id.startsWith('wall')) return 0.5;
-  if (s.id.startsWith('tower') || s.id === 'barracks' || s.id === 'catapult' || s.id === 'range') return 0.6;
-  if (['ballista', 'frost', 'mage', 'fire', 'spire', 'cannon1', 'cannon2', 'aerie', 'roost'].includes(s.id)) return 0.55;
-  if (s.id.startsWith('spikes') || s.id.startsWith('tar')) return 0.75;
+  if (id === 'keep') return 0.3;
+  if (['camp', 'road', 'wagon', 'workshop', 'hiring'].includes(id) || (id === 'barracks' && s.id !== 'barracks')) return 0.65;
+  if (id === 'company') return 0.7;
+  if (id.startsWith('wall')) return 0.5;
+  if (id.startsWith('tower') || id === 'otower' || id === 'barracks' || id === 'catapult' || id === 'range') return 0.6;
+  if (['ballista', 'frost', 'mage', 'fire', 'spire', 'cannon1', 'cannon2', 'aerie', 'roost'].includes(id)) return 0.55;
+  if (id.startsWith('spikes') || id.startsWith('tar')) return 0.75;
   if (['lumber', 'miners', 'quarry', 'goldmine', 'crystal', 'marketup'].includes(s.id)) return 0.7;
   if (s.id.startsWith('r_') || s.id === 'academy') return 0.8;
   return 1;
@@ -273,12 +278,16 @@ function travel(step: StepFn, x: number, z: number): void {
   hero.z = z;
 }
 
+/** Where the bot sells: the March's trading post at the front, or the market. */
+const sellPoint = (): { x: number; z: number } => Hooks.botSell?.() ?? St.market.drop;
+
 function bestNode(): ResNode | null {
   let best: ResNode | null = null;
   let bs = -Infinity;
+  const sp = sellPoint();
   for (const n of nodes) {
-    if (n.state !== 'grown') continue;
-    const d = Math.hypot(n.x - St.market.drop.x, n.z - St.market.drop.z);
+    if (n.state !== 'grown' || n.z < L.minZ) continue;
+    const d = Math.hypot(n.x - sp.x, n.z - sp.z);
     const s = CFG.res[n.type].value / CFG.res[n.type].hard - d * 0.08;
     if (s > bs) {
       bs = s;
@@ -299,9 +308,10 @@ function gatherTrip(step: StepFn): void {
     for (let k = 0; k < 30 * 15 && n.state === 'grown' && hero.stack.length < capacity() && G.phase === 'build' && timeLeft(); k++) step(DT);
   }
   if (G.phase !== 'build') return;
-  travel(step, St.market.drop.x, St.market.drop.z);
+  const sp = sellPoint();
+  travel(step, sp.x, sp.z);
   for (let k = 0; k < 30 * 6 && hero.stack.length; k++) step(DT);
-  collect(step);
+  if (sp === St.market.drop) collect(step);
 }
 
 function collect(step: StepFn): void {
@@ -450,7 +460,7 @@ function botWalk(x: number, z: number, near: number): void {
   let nx = dx / L;
   let nz = dz / L;
   [nx, nz] = St.steer(hero.x, hero.z, nx, nz, hero.r);
-  const step = Math.min(L - near, Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1) * DT);
+  const step = Math.min(L - near, Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1) * (Hooks.speedAt?.(hero.x, hero.z) ?? 1) * DT);
   hero.x += nx * step;
   hero.z += nz * step;
   St.pushOutHero(hero, hero.r);
@@ -482,8 +492,12 @@ function fight(step: StepFn): number {
       if (!e.alive) continue;
       const tg = e.target;
       const who = !tg ? null : tg.isStruct ? (tg as St.Structure).id : tg === hero ? 'hero' : soldiers.includes(tg as never) ? 'soldier' : rangers.includes(tg as never) ? 'ranger' : 'point';
-      stuck.push({ wave: G.wave, type: e.type, x: +e.x.toFixed(1), z: +e.z.toFixed(1), hp: Math.round(e.hp), max: e.maxHp, tgt: who, at: tg ? `${tg.x.toFixed(1)},${tg.z.toFixed(1)}${tg.alive ? '' : ' dead'}${(tg as unknown as { y?: number }).y ? ` y${(tg as unknown as { y: number }).y.toFixed(1)}` : ''}` : null, hostile: e.hostile });
+      // What's around it: buildings it may be caught on, and a wall between it and its target.
+      const near = St.colliders.filter((c) => Math.abs(c.x - e.x) < c.hw + 2 && Math.abs(c.z - e.z) < c.hd + 2).map((c) => c.id);
+      const wall = tg ? St.wallBetween(e.x, e.z, tg.x, tg.z, true)?.id : undefined;
+      stuck.push({ wave: G.wave, type: e.type, x: +e.x.toFixed(1), z: +e.z.toFixed(1), hp: Math.round(e.hp), max: e.maxHp, tgt: who, at: tg ? `${tg.x.toFixed(1)},${tg.z.toFixed(1)}${tg.alive ? '' : ' dead'}${(tg as unknown as { y?: number }).y ? ` y${(tg as unknown as { y: number }).y.toFixed(1)}` : ''}` : null, hostile: e.hostile, near: near.length ? near : undefined, wall, climb: e.climbT > 0 || undefined, emerge: e.emergeT > 0 || undefined, ward: e.wardHits || undefined, guard: !!e.guard || undefined, routed: e.routed || undefined });
     }
+    if (stuck.length) stuck.push({ wave: G.wave, hero: { alive: hero.alive, hp: Math.round(hero.hp), x: +hero.x.toFixed(1), z: +hero.z.toFixed(1), stun: hero.stunT > 0 } });
     // Clear the wave so the run can continue.
     for (const e of enemies) {
       if (!e.alive) continue;

@@ -15,6 +15,7 @@ import { Sfx } from './audio';
 import { Stat } from './progress';
 import { Diff } from './difficulty';
 import { angleLerp, clamp } from './util';
+import { Hooks } from './hooks';
 
 export const SPAWN = { x: 0, z: 2.5 };
 
@@ -311,7 +312,8 @@ export function heroUpdate(dt: number): void {
   const stunned = hero.stunT > 0;
 
   const mv = stunned ? { x: 0, z: 0 } : Input.move();
-  const spd = Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1);
+  // Roads (the March North's) speed him along.
+  const spd = Stat.heroSpeed() * (hero.slowT > 0 ? 1 - hero.slowAmt : 1) * (Hooks.speedAt?.(hero.x, hero.z) ?? 1);
   hero.moving = Math.hypot(mv.x, mv.z) > 0.05;
   hero.x += mv.x * spd * dt;
   hero.z += mv.z * spd * dt;

@@ -12,6 +12,7 @@ import { emit } from './events';
 import { Save } from './save';
 import { Stat, hasRelic, gainXp } from './progress';
 import { Diff } from './difficulty';
+import { Hooks } from './hooks';
 
 let queue: SpawnSpec[] = [];
 let spawnT = 0;
@@ -53,7 +54,8 @@ export const Waves = {
   startBuild(save = true): void {
     G.phase = 'build';
     const next = G.wavesCleared + 1;
-    G.buildTimer = G.buildTotal = Math.round(buildTime(next, hasRelic('hourglass')) * Diff.now(next).build);
+    // A game mode may give a longer lull before some waves (the March North's, to go home and see to things).
+    G.buildTimer = G.buildTotal = Math.round(buildTime(next, hasRelic('hourglass')) * Diff.now(next).build) + (Hooks.buildBonus?.(next) ?? 0);
     G.nextMod = rollMod(next);
     emit('happening', 'build');
     if (save) Save.write();
@@ -65,7 +67,7 @@ export const Waves = {
     G.phase = 'wave';
     G.mod = G.nextMod;
     G.nextMod = '';
-    queue = composition(w, G.mod, Diff.now(w).count);
+    queue = composition(w, G.mod, Diff.now(w).count * (Hooks.waveScale?.(w) ?? 1));
     G.waveTotal = queue.length;
     spawnT = 0.3;
     Sfx.play('horn');

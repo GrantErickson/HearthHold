@@ -9,7 +9,7 @@ import { MODE, type Mode } from './mode';
 import { Hooks } from './hooks';
 
 /** Each mode keeps its own checkpoint. */
-const KEYS: Record<Mode, string> = { classic: 'hearthold-save-v2', march: 'hearthold-march-v1' };
+const KEYS: Record<Mode, string> = { classic: 'hearthold-save-v2', march: 'hearthold-march-v2' };
 const KEY = KEYS[MODE];
 
 export interface SaveData {
@@ -126,6 +126,8 @@ export const Save = {
     G.relics = [...(d.relics ?? [])];
     G.pendingPerks = d.pendingPerks || 0;
     G.pendingRelics = d.pendingRelics || 0;
+    // The game mode lays its ground out as it was (the March North's lands, walls and pads) before the purchases are replayed.
+    Hooks.prepare?.(d.mode, d);
     for (const [id, stage, destroyed, paid] of d.slots) {
       const s = getSlot(id);
       if (!s || s.temp) continue;
@@ -137,6 +139,7 @@ export const Save = {
       s.stage = n;
       s.paid = paid || 0;
       if (destroyed && s.struct) St.ruin(s.struct);
+      else if (destroyed && s.stage > 0) s.destroyed = true;
     }
     Hooks.restore?.(d.mode, d);
     G.wavesCleared = d.wavesCleared;

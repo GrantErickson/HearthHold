@@ -20,7 +20,7 @@ no accounts.** Progress is stored only in the player's browser.
 | Visuals | Low-poly 3D (Three.js), tilted camera following the hero (a little closer on touch screens); day for building, dusk/night for fighting. The hero stands out from the garrison: a little bigger, a gold-crowned helm with a red crest, gold shoulders, a long red cape and a gold ring on the ground |
 | Devices | Desktop (keyboard) and phone (touch joystick + on-screen ability buttons) |
 | Length | 100 waves in 5 acts (≈5× the original 20). Boss every 10 waves, champions every 5. Endless mode afterwards |
-| Games | Classic (all of the above) and, in development, **the March North**: one map that grows north as you take the enemy's fortresses (§14) |
+| Games | Classic (all of the above) and, in development, **the March North**: one open-ended map that grows north, land by land, as you take the enemy's fortresses (§14) |
 | Losing | Keep destroyed = game over; retry from the start of that wave (auto-save) |
 | Difficulty | Five levels, Storybook to Nightmare (Knight is the standard game); a device setting, changeable any time; the game offers harder or easier when it sees fit (§12) |
 | Progression | Hero XP + perk picks, abilities, boss relics, equipment, research, keep levels, repeatable Glory |
@@ -444,7 +444,7 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
   of three walls on the north-east field whose sides run along z (walls both
   ways round: battered, climbed and rebuilt); `?paths=field` has enemies follow
   flow fields (§2). All three work with the autotest, which won with each.
-  `?march` (or `&march` with the autotest) plays the March North (§14). Out there the outer line is beyond tower range, so archers and shamans
+  `?march` (or `&march` with the autotest) plays the March North (§14); `&seed=N` lays out the same lands every time. Out there the outer line is beyond tower range, so archers and shamans
   can besiege a strong, repaired wall forever (the generous bot stalled once at
   wave 32): a wall needs defenders within reach. The autotest report also
   counts the flow fields built (`nav`).
@@ -467,75 +467,184 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
 
 ## 14. The March North (second game, in development)
 
-A second game alongside Classic, on one map that grows north: hold the valley,
-then take the fight to the enemy and push the front forward. If it plays better
-it may replace Classic, so its code lives in `src/march/` and plugs into the
-shared game through `src/hooks.ts` (Classic leaves the hooks empty);
-`src/mode.ts` says which game is being played.
+A second game alongside Classic, on one map that keeps growing north: hold the
+valley, then take the fight to the enemy, land after land, for as long as you
+like. If it plays better it may replace Classic, so its code lives in
+`src/march/` and plugs into the shared game through `src/hooks.ts` (Classic
+leaves the hooks empty); `src/mode.ts` says which game is being played.
 
 - **Open to everyone** from the main menu (*Begin the March* / *Continue the
-  March*), with its own checkpoint (`hearthold-march-v1`); the Classic save is
-  never touched. The world is laid out for one game at boot, so switching
-  reloads the page (`?march` in the address does the same).
+  March*), with its own checkpoint (`hearthold-march-v2`; the first slice's
+  `-v1` saves are no longer read); the Classic save is never touched. The world
+  is laid out for one game at boot, so switching reloads the page (`?march` in
+  the address does the same).
 - **No orders.** Everything is done by walking: pads, the soldiers who follow the
-  hero out, a ram that rolls only while the hero walks beside it, a banner
-  claimed by standing on it.
-- **The ground** (`src/march/layout.ts`): Classic's valley and first field, the
-  Warlord's fortress at the field's north edge (z −64 to −80), then the raider
-  lands out to z −130. The hero is kept to the first field until the fortress
-  goes up, and to the courtyard until it falls.
-- **Era I (waves 1–10)** is Classic's opening, except that enemies find their
-  way round buildings by flow fields from the start (§2). A banner after the
-  Act I banner says what this game is.
-- **The Warlord's fortress** goes up at the north edge of the field when wave 10
-  is cleared: palisade walls round a courtyard (x ±13), a stockade out to both
-  edges of the map, a barred gate with a watchtower either side, his war hall,
-  tents and fires, and five guards in front of the gate (topped up every wave).
-  Waves still form up in front of it. The watchtowers shoot anyone in range
-  (11); the hero and his foot soldiers can burn them down for coins. Only a
-  **battering ram** breaks the gate: a pad behind the middle of the wall (300
-  coins) wheels one out in front of it. It rolls north only while the hero is
-  within 7.5 of it, batters the gate when it gets there (with or without him),
-  and enemies and the towers go for it like any of his. Wrecked, another can be
-  built a few seconds later. Walk up to the gate without one and a hint says so.
-- **The Warlord** comes out with three bodyguards when the gate breaks, at 45%
-  of his wave-20 health and damage, and fights in and just outside the
-  courtyard. He leaves a relic. Wave 20 brings a chieftain instead of him.
-- **Claim** the fortress by standing on his banner for 2.5 seconds. His war
-  chest pays six wave-clear bonuses, enough for the start of the new line.
-- **The front moves north.** The fortress comes down (its hall stays, flying
-  your banner, and the hero now comes back to life there), the map opens to
-  z −130 and waves form up at −126. The garrison walks to the new line's posts.
-  New pads: a second wall line at z −90 with the first line's whole set behind
-  and before it (four archer towers, ballista, frost, mage, fire and holy
-  towers, two cannons by the hall, three spike pits and two tar pits); a
-  **trading post** in the hall that turns what the hero carries straight into
-  coins; and a **gold outpost** 10 out from the new line, two walls across its
-  north side and one down its west round a gold vein (only the hero mines out
-  there), with a watchtower in the middle. The old line's towers and traps that
-  were never built stop being offered: they would guard nothing.
-- **Outworks.** The outpost's walls stand on their own, so enemies on their way
-  past walk round them (open to the south, with a lane at the map's east edge
-  wide enough for brutes) instead of battering through; rams and sappers still
-  go for them, and anyone close fights what's there.
-- **The old wall is inside now.** Each standing stretch gets a *Tear down* pad on
-  its far side: hold for 1.4 seconds to take it down for 40% of what it cost.
-  Kept, it's a second line against breakthroughs. Pads done by standing rather
-  than paying (tear down, claim) show *HOLD* or the refund and fill as you stand.
-- **Saved** with the checkpoint: the fortress's stage, the gate's and each
-  watchtower's health, the Warlord's, a ram out on the field (where it is and its
-  health), the moved front, new walls and torn-down old ones.
-- **The autotest bot** plays it too (`?autotest&march`): it buys the ram, walks
-  beside it (clearing enemies near it and burning the watchtowers first), fights
-  the Warlord, claims the banner, builds the new line, and keeps the old wall
-  (`&tear` tears it down). Each report row adds how the March is going
-  (`march`: the fortress's stage, gate and ram health, the Warlord's).
-- **Balance at the time of writing** (Knight, honest bot, four runs to wave 30):
-  every run took the fortress two or three waves after it went up (wave 12 or
-  13), with four to six hero deaths in the siege; the keep was never touched;
-  18–28 buildings fell in the 17 waves after (the new line going up under fire,
-  then the odd outpost wall); income kept pace with Classic. Wave 30's Troll
-  King can drag on (the bot chases him to the map's edge). The generous bot
-  holds to wave 99 but loses at wave 100: once the Dread King breaks the new
-  line, the keep is 100 units back with little of the late defences near it.
-  The later zones are where that gets designed.
+  hero out, siege engines that roll only while the hero walks beside them,
+  banners claimed by standing on them.
+- **What the design follows** (the player's answers): the fun is in managing two
+  places at once, holding the front while going back to earn and upgrade. So
+  research and castle upgrades always stay at home, and the long walk back is
+  bought off piece by piece with costly forward upgrades. Some waves come after
+  a longer lull, to go back and see to things. The game is open-ended and
+  shuffled for every new March.
+
+### The lands
+
+- **The ground** (`src/march/layout.ts`): the valley is Classic's. Then each land
+  is 74 deep: a 44-deep field, the enemy's fortress (20), and the 10-deep yard
+  behind the next wall line. Line k stands at z = −20 − 74k; land r's fortress
+  runs from 44 past line r − 1. Waves form up just short of the fortress ahead.
+  The hero is kept to the field until that fortress goes up, and to its
+  courtyard until it falls.
+- **Laid out as they open** (`region.ts`). At boot only the valley and the first
+  land exist (the ground tile covers z 65 to −95). Taking a fortress lays out
+  the next land: its own ground tile (painted in its people's colours), mountains
+  and forest down the sides, trees and an ore vein out on the field, the next
+  fortress (hidden until its era is over), the wall line behind it and every pad.
+  Past the last land, plain country fades into forest and mountains (the
+  horizon tile, replaced when the next land opens). The flow fields cover only
+  the ground between the fortress ahead and the line behind the front.
+- **Each land belongs to a people** (`factions.ts`): the Raider Clans (the
+  valley's), the Beast Tribes, the Restless Dead, the Frozen North and the Dark
+  Legion. They send the waves while you hold the line in front of their land,
+  with their own roster (their heavy troops gated to later waves), man its
+  fortress and are led by its lord: the Warlord, the Troll King, the Lich, the
+  Frost Jarl, the Dread King. Their act number picks the sky, the season, the
+  guards, the tunnel parties and the HUD's name for the act. Their other boss
+  leads every tenth wave once the wave is within ten of the one it leads in
+  Classic (before that, Classic's boss for the wave, or a chieftain if that
+  would be the lord himself). Their own champions lead the fifth waves from 30.
+- **Shuffled each game** (`plan.ts`): from a seed kept in the checkpoint (and
+  the forks taken). The order the peoples come in, where the road forks, which
+  side the outpost and the village are on and what the village gives all change.
+  Once every people has been met, they come round again. `?seed=N` fixes it.
+- **Forks.** From the second land on, the fortress is sometimes two holds side
+  by side (x ±16, each 22 wide), a sign over each gate saying where its road
+  leads (the next people's land and its riches). Take one and the other's
+  garrison burns it and goes; the land beyond is the people of the road you
+  took. A siege engine heads for the hold on the hero's side.
+
+### Taking a fortress
+
+- **It goes up** when the land's era is over: wave 10 in the valley, then eight
+  waves after the front last moved. Palisade walls in the people's timber and
+  colours, a stockade out to both edges of the map, a barred gate with a
+  watchtower either side, the lord's war hall, tents and fires, and five guards
+  in front of the gate (topped up every wave). The watchtowers shoot anyone in
+  range (11); the hero, his foot soldiers and siege engines can burn them down
+  for coins. Walk up to the gate without an engine and a hint says what to do.
+- **Siege engines** (`ram.ts`), built at pads behind the middle of the line in
+  front of the fortress and wheeled out past it. They roll only while the hero
+  is within 7.5, and enemies and the towers go for them like any of his.
+  Wrecked, another can be built a few seconds later.
+  - **Battering ram** (300, +50% per land): batters the gate when it gets there,
+    with or without the hero. The only thing that breaks a gate quickly.
+  - **Catapult** (450, +50% per land, from the second land): stops 16 out and
+    lobs stones, watchtowers first, then the gate (at 45% of a stone's damage),
+    crushing whoever stands where they land.
+- **The lord** comes out with three bodyguards when the gate breaks, as tough as
+  the Warlord would be (45% of his strength at that wave, whoever he is), and
+  fights in and just outside the courtyard. He leaves a relic.
+- **Claim** the hold by standing on its banner for 2.5 seconds. The lord's war
+  chest pays six wave-clear bonuses. The walls come down (the hall stays, flying
+  your banner), the front moves up to the line behind the fortress, the
+  garrison walks to its posts, the next land opens, and the next build phase is
+  60 seconds longer.
+
+### Holding the front
+
+- **The new line** has the valley line's whole set behind and before it: six
+  walls, four archer towers, ballista, frost, mage, fire and holy towers, two
+  cannons by the hall, three spike pits and two tar pits. Towers and traps of a
+  line the front has left that were never built stop being offered.
+- **The hall is the seat** (`base.ts`): once the front has moved, what the enemy
+  marches on when nothing else is in reach is the hall of the base at the
+  front, not the keep (thieves run for its trading post). It has 2.5 times the
+  keep's health at its level and shoots as the keep does, so castle upgrades at
+  home make every hall stronger. It's mended between waves.
+- **The enemy regroups** when a fortress changes hands: the two waves after you
+  take one come at 60% and 80% of their numbers (time to put the new line up),
+  and the wave after you lose one at 70%.
+- **Losing a fortress: fall back a line.** If the hall falls, the enemy takes
+  the fortress back: its walls, gate, towers and guards go up again, everything
+  you built from it north lies in ruins (rebuild at half price, or a quarter
+  with a workshop, once it's retaken), villages beyond are taken back, and walls
+  torn down on the line behind come back as ruins to rebuild. The rest of the
+  wave goes to hold what they've taken, the front falls back to the line
+  behind, and the next build phase is 30 seconds longer. The run ends only if
+  the keep falls.
+- **The old wall is inside now.** Each standing stretch of the line behind gets
+  a *Tear down* pad on its far side: hold for 1.4 seconds to take it down for
+  40% of what it cost. Kept, it's a second line if the front falls. Pads done by
+  standing rather than paying (tear down, claim, free) show *HOLD* or the refund
+  and fill as you stand.
+- **Lulls.** Before every fifth wave from 15 on, 25 more seconds to go back and
+  see to things (and the longer breaks after taking or losing a fortress).
+
+### Forward bases
+
+Each hold you take is a base, its pads in the courtyard (costs +35% per land):
+
+| Pad | Cost | What it does |
+|---|---|---|
+| Trading post | free | Turns what the hero carries straight into coins (full price) |
+| Field Camp | 250 | The hero comes back to life here, not at home (the furthest north wins) |
+| Forward Barracks | 600 | New soldiers, archers and the warband muster here |
+| Road Home | 300 | The hero (and whoever runs with him) moves 1.6× along the road to the base before |
+| Hiring Hall | 400, 900 | Two workers a level gather out here and sell at the trading post |
+| Workshop | 500 | Ruins out past the valley rebuild for a quarter; walls and towers there mend 0.4%/s in battle |
+| Supply Wagon | 1500 | The village's coin pile can be collected here |
+
+Each puts up a building beside its pad (camp tent, barracks, lodge, smithy,
+cart, or the road itself).
+
+### Out on the fields
+
+- **An outpost** on each field from the second land on: two walls across its
+  north side and one down its inner side round a vein of the people's ore (gold
+  or crystal; only the hero and forward workers mine out there), with a
+  watchtower pad. Its walls are *outworks*: enemies on their way past walk round
+  them instead of battering through; rams and sappers still go for them.
+- **A village** on the other side, held by a band of four of the people's
+  troops (topped up every wave). Drive them off and stand on the village's
+  banner for 2.2 seconds to free it. While the front holds in front of it or
+  past it, a *tithe* village pays a quarter of every wave bonus again, a
+  *militia* village adds three soldiers to the garrison, and a *woodsmen's*
+  village sends two workers to gather and sell at the front's trading post.
+- A wood beyond the village is the hero's (and forward workers') to cut.
+
+### The warband
+
+- **Raise a Company** at home (a pad by the barracks, from wave 8 once the
+  barracks stands: 450, 1100, 2400): four soldiers each who follow the hero
+  everywhere and are never posted on a wall. They muster at the barracks (or the
+  forward one), get their breath back inside the walls, and the fallen are
+  replaced between waves.
+
+### Saving and testing
+
+- **Saved** with the checkpoint: the seed, the front, the forks taken, how many
+  lands are laid out, every hold's stage (gate, towers, lord), villages freed,
+  siege engines out on the field, the hall's health and a pending lull. Loading
+  lays the lands out again before the village's purchases are replayed.
+- **The autotest bot** plays it too (`?autotest&march`, `&seed=N`): it frees
+  villages, buys the ram (and catapults when there's money), walks beside it
+  (clearing enemies near it and burning watchtowers), takes the hold on its
+  side at a fork, fights the lord, claims the banner, builds the new line and
+  the forward base, raises companies, sells at the front's trading post, and
+  keeps old walls (`&tear` tears them down). Each report row adds how the March
+  is going (`march`: the front, whose land, each hold's stage, engines, the
+  hall, villages freed, base buildings, the warband).
+- **Balance at the time of writing** (Knight). The honest bot, three seeds to
+  wave 60: the Warlord's fortress fell at wave 11 or 12 and each later one about
+  ten waves after the one before, so wave 60 found it in the fifth or sixth
+  land, having fallen back once at most; the keep was never touched. In two of
+  the three, wave 30's Troll King dragged to the 600-second limit (the bot
+  fights him alone wherever he chases it, as in Classic). The generous bot won
+  all four runs to wave 100, reaching the sixth or seventh land, without falling
+  back. What made it fall back most before these numbers were set: a hall taken
+  in the first wave after a capture (hence the regrouping waves and a capture
+  routing the wave on the field), a people's late boss arriving early (hence
+  bosses waiting for their wave), and war camps left beyond a retaken fortress
+  sending men to beat on its walls for ever (they're cleared when the front
+  falls back).

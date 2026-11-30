@@ -565,7 +565,7 @@ function shouldShow(s: Slot): boolean {
 }
 
 export function costOf(s: Slot): number {
-  if (s.destroyed) return Math.ceil(s.stages[s.stage - 1].cost * 0.5);
+  if (s.destroyed) return Math.ceil(s.stages[s.stage - 1].cost * (Hooks.rebuildMul?.(s.id) ?? 0.5));
   return s.stages[s.stage]?.cost ?? 0;
 }
 

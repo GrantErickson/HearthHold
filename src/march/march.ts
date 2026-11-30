@@ -1,130 +1,238 @@
 /**
- * The March North: a second game alongside Classic, played on one map that grows north.
+ * The March North: a second game alongside Classic, played on one map that keeps growing north.
  *
- *   Era I (waves 1–10)  Hold the valley, as in Classic.
- *   Then               The Warlord raises his fortress at the north edge. Build a battering ram,
- *                      walk it to his gate (your soldiers follow you out), break the gate, beat
- *                      the Warlord and stand on his banner to claim the fortress.
- *   The front moves    The fortress comes down and the map opens north: a second wall line to
- *                      build, a trading post in his hall, a gold outpost out in the raider lands,
- *                      and the old wall, now inside, can be torn down for coins.
+ *   The valley     Hold it for ten waves, as in Classic (enemies find their way round buildings).
+ *   Each land      Its people raise a fortress at the far end. Build a ram (or a catapult), walk
+ *                  it there (your soldiers follow you out), break the gate, beat the lord and stand
+ *                  on his banner. Where the road forks there are two holds: the one you take picks
+ *                  whose land comes next.
+ *   The front      moves up behind the fortress: a new wall line, a forward base to build in the
+ *                  courtyard, an outpost and a village to free out on the next field, and the old
+ *                  wall, now inside, to keep or tear down. If the enemy takes the hall back, the
+ *                  front falls back a line.
  *
- * Everything is done by walking: no orders. Shared code calls in through hooks.ts; the ground is
- * laid out in layout.ts here.
+ * Research and the castle stay at home; forward bases buy off the walk back piece by piece. Some
+ * waves come after a longer lull, to go back and see to things. The lands are shuffled for each
+ * game (plan.ts). Everything is done by walking: no orders. Shared code calls in through hooks.ts.
  */
-import * as THREE from 'three';
 import { G, addCoins } from '../state';
-import { CFG, setBoss, waveClearBonus } from '../config';
-import { L, wallPoint } from '../layout';
+import { CFG, waveClearBonus } from '../config';
+import { L } from '../layout';
 import { Hooks } from '../hooks';
 import { isMarch } from '../mode';
 import { on, emit } from '../events';
-import { PadKit, getSlot, makeStaticPad, refreshPads, type Req, type Stage } from '../pads';
+import { costOf, getSlot, refreshPads } from '../pads';
 import * as St from '../structures';
-import { Units, enemies } from '../units';
-import { hero, popItem, stackTop, SPAWN } from '../hero';
+import { Units, enemies, soldiers, escorts } from '../units';
+import { camps } from '../camps';
+import { hero, SPAWN } from '../hero';
 import { Nav } from '../nav';
-import { Stat, gainXp } from '../progress';
+import { gainXp } from '../progress';
 import { Diff } from '../difficulty';
 import { Save, type SaveData } from '../save';
 import { UI } from '../ui';
 import { Sfx } from '../audio';
-import { fly, text, dropCoins, puff } from '../fx';
+import { text, dropCoins, puff } from '../fx';
+import { land } from '../world';
 import type { Objective } from '../tutorial';
-import { MARCH, type MarchLayout } from './layout';
-import { Fort, type FortSave } from './fortress';
-import { rollOut, type Ram } from './ram';
+import { SPOT, fortN, fortS, holdAt, lineZ, type MarchLayout } from './layout';
+import { FACTIONS, bossFor } from './factions';
+import { newSeed, planLands } from './plan';
+import { Acts, Region, refundOf } from './region';
+import { MS, ahead, regionOf } from './state';
+import type { Fortress, FortSave } from './fortress';
+import { rollOut, type SiegeKind } from './ram';
+import * as Base from './base';
+import { defineArmy, refillBand, bandSize } from './army';
+import { VILLAGE_INFO } from './village';
 
-/** Waves of the first era; the fortress goes up when the last is cleared. */
+/** Waves of the valley before the Warlord raises his fortress; waves in each later land before its people raise theirs. */
 export const ERA1 = 10;
-const RAM_COST = 300;
-/** Share of what an old wall cost that tearing it down gives back. */
-const REFUND = 0.4;
+export const ERA = 8;
+/** Lulls: after taking a fortress, after losing one, and before every fifth wave. */
+const REST_CAPTURE = 60;
+const REST_FALL = 30;
+const REST_LULL = 25;
 
 const lay = L as MarchLayout;
-const FT = MARCH.fort;
-let ram: Ram | null = null;
-/** Old (first-line) wall slots torn down. */
-const torn = new Set<number>();
-let trade: { show(on: boolean): void } | null = null;
-let sellT = 0;
+let horizon: { dispose(): void } | null = null;
 let hintT = 0;
-/** Seconds until the fortress's banner (after the wave-cleared one). */
-let newsT = -1;
-/** Seconds until the welcome to a new March (after the Act I banner). */
-let welcomeT = -1;
+let spawnT = 0;
+/** Seconds until a banner that waits for another to finish. */
+const news: { t: number; show: () => void }[] = [];
+const later = (t: number, show: () => void): void => void news.push({ t, show });
 
-// ───────────────────────────── Pads ─────────────────────────────
+// ───────────────────────────── Lands ─────────────────────────────
 
-function refundOf(i: number): number {
-  const s = getSlot('wall' + i);
-  if (!s) return 0;
-  let paid = 0;
-  for (let k = 0; k < s.stage; k++) paid += s.stages[k].cost;
-  return Math.round(paid * REFUND);
+/** Lay land r out, from the seed and the forks taken so far. */
+function openLand(r: number): Region {
+  const plan = planLands(MS.seed, r, MS.chose)[r - 1];
+  const next = plan.fork ? plan.fork.map((id) => FACTIONS[id]) : null;
+  const reg = new Region(r, plan, next);
+  MS.regions[r - 1] = reg;
+  return reg;
 }
 
-/** The first stage needs the second front open, as well as whatever it needed before. */
-const onFront2 = (stages: Omit<Stage, 'buy'>[]): Omit<Stage, 'buy'>[] =>
-  stages.map((s, i) => (i === 0 ? { ...s, req: { ...s.req, flag: 'mFront2' } } : s));
-
-function defineSlots(): void {
-  const K = PadKit;
-  K.def({
-    id: 'ram', temp: true, group: 'Army', pad: MARCH.ramPad,
-    stages: [{ name: 'Battering Ram', icon: '🐏', cost: RAM_COST, req: { flag: 'mRam' }, desc: 'Breaks the fortress gate. Rolls while you walk beside it', buy: () => { ram = rollOut(); } }],
+/** Plain country north of the last land laid out, fading into forest and mountains. */
+function layHorizon(): void {
+  horizon?.dispose();
+  const z0 = lineZ(MS.regions.length) - 1;
+  horizon = land({
+    z0, z1: z0 - 80, seed: MS.seed * 13 + MS.regions.length, tint: null, bare: [], line: null, gravel: [],
+    roads: [[[0, z0], [0, z0 - 40]]], clear: [], groves: [], veins: [], horizon: true,
   });
-  K.def({
-    id: 'claim', temp: true, group: 'March', pad: MARCH.claim,
-    stages: [{ name: 'Claim the Fortress', icon: '🚩', cost: 0, hold: 2.5, req: { flag: 'mLordDown' }, desc: 'Stand here to raise your banner', buy: () => capture(true) }],
-  });
+}
 
-  const f2: Req = { flag: 'mFront2' };
-  // The second wall line, centre first like the first.
-  for (const k of [2, 3, 1, 4, 0, 5]) K.wallSlot(MARCH.secondWalls + k, f2);
-  const row = MARCH.front2 + 5;
-  K.towerSlot('f2tower2', -9, 50, f2, row);
-  K.towerSlot('f2tower3', 9, 50, f2, row);
-  K.towerSlot('f2tower1', -20, 90, f2, row);
-  K.towerSlot('f2tower4', 20, 90, f2, row);
-  K.specialSlot('f2ballista', 'ballista', 0, onFront2(K.SPECIAL_STAGES.ballista), row);
-  K.specialSlot('f2frost', 'frost', -14.5, onFront2(K.SPECIAL_STAGES.frost), row);
-  K.specialSlot('f2mage', 'mage', 14.5, onFront2(K.SPECIAL_STAGES.mage), row);
-  K.specialSlot('f2fire', 'fire', -25.5, onFront2(K.SPECIAL_STAGES.fire), row);
-  K.specialSlot('f2spire', 'spire', 25.5, onFront2(K.SPECIAL_STAGES.spire), row);
-  // Cannons a little further back, either side of the hall.
-  K.fieldSlot('f2cannon1', 'cannon', -6.6, MARCH.front2 + 11.4, { x: -6.6, z: MARCH.front2 + 14.6 }, onFront2(K.cannonStages({ wave: 26, keep: 4 })));
-  K.fieldSlot('f2cannon2', 'cannon', 6.6, MARCH.front2 + 11.4, { x: 6.6, z: MARCH.front2 + 14.6 }, onFront2(K.cannonStages({ wave: 33, keep: 4 })));
-  const trap = MARCH.front2 - 7;
-  for (const [id, x] of [['f2spikes1', -15], ['f2spikes0', 0], ['f2spikes2', 15]] as const) K.trapSlot(id, 'spikes', x, f2, trap);
-  for (const [id, x] of [['f2tar1', -7.5], ['f2tar2', 7.5]] as const) K.trapSlot(id, 'tar', x, { ...f2, wave: 18 }, trap);
-  // Once the front has moved, the old line's towers and traps would guard nothing: the ones never
-  // built stop being offered (those standing can still be upgraded).
-  for (const id of ['tower1', 'tower2', 'tower3', 'tower4', 'ballista', 'frost', 'mage', 'fire', 'spire', 'cannon1', 'cannon2', 'catapult', 'spikes0', 'spikes1', 'spikes2', 'tar1', 'tar2']) {
-    const s = getSlot(id);
-    if (s) s.hide = () => !!G.flags.mFront2 && s.stage === 0;
+/** How far north the hero may go: up to the fortress ahead, into its courtyard once it's up. */
+function setLimit(): void {
+  const next = ahead();
+  const up = !!next && next.forts.some((f) => f.state !== 'hidden');
+  lay.minZ = up ? fortN(MS.front + 1) + 1 : fortS(MS.front + 1);
+}
+
+/** The front is line k now (forward, or back). */
+function setFront(k: number): void {
+  MS.front = k;
+  lay.setFront(k);
+  Units.repost();
+  Nav.invalidate();
+  setLimit();
+  const p = Base.spawnPoint();
+  SPAWN.x = p.x;
+  SPAWN.z = p.z;
+}
+
+// ───────────────────────────── The story ─────────────────────────────
+
+/** The fortress ahead goes up. */
+function reveal(animate: boolean): void {
+  const reg = ahead();
+  if (!reg || reg.forts.some((f) => f.state !== 'hidden')) return;
+  reg.raise(animate);
+  setLimit();
+  // Off the line the walls rise on.
+  const s = fortS(reg.r);
+  if (hero.z < s + 1.6 && hero.z > fortN(reg.r) - 2) hero.z = s + 1.6;
+  if (!animate) return;
+  for (const f of reg.forts) f.fillGuards(G.wavesCleared + 1);
+  const lord = CFG.enemies[reg.faction.lord].name;
+  later(2.8, () => {
+    if (reg.land.fork) {
+      const [a, b] = reg.land.fork.map((id) => FACTIONS[id].land);
+      UI.banner('The road forks', `Two holds bar the way: west to ${a}, east to ${b}. Take one`, 'act', 6);
+    } else UI.banner(`${lord}'s fortress`, 'Build a battering ram and walk beside it to the gate', 'act', 5);
+    Sfx.play('act');
+  });
+  emit('march', 'fortress');
+}
+
+/** A banner is yours: the hold comes down, the front moves north and the next land opens. */
+function capture(f: Fortress, animate: boolean): void {
+  if (f.state === 'taken') return;
+  const reg = regionOf(f.hold.region)!;
+  const r = reg.r;
+  f.fall(animate);
+  for (const o of reg.forts) if (o !== f && o.state !== 'abandoned') o.abandon(animate);
+  if (reg.land.fork) MS.chose[r] = f.hold.side as -1 | 1;
+  for (const e of MS.siege) e.dispose();
+  MS.siege.length = 0;
+  Base.prepareBase(f);
+  Base.hallOf(f).mend();
+  // Their next people regroup: the first two waves come thinner while the new line goes up.
+  MS.ease = [0.6, 0.8];
+  setFront(r);
+  // Losing their fortress breaks the wave still out on the field: they run.
+  for (const e of enemies) if (e.alive && e.hostile) e.rout();
+  MS.since = G.wavesCleared;
+  if (!regionOf(r + 1)) {
+    openLand(r + 1);
+    layHorizon();
   }
+  // The next land's village is held from the start.
+  regionOf(r + 1)?.village?.fillGuards(G.wavesCleared + 1);
+  refreshPads(true);
+  if (!animate) return;
+  const w = G.wavesCleared + 1;
+  // The lord's war chest: enough to put up the first of the new wall line and its towers.
+  const coins = Math.round(waveClearBonus(w) * 6 * Diff.coins(w));
+  dropCoins(f.claim.x, f.claim.z + 1.5, coins);
+  gainXp(40 + w * 6);
+  text(f.claim.x, 4.5, f.claim.z, `The fortress is yours! +${coins}`, 'gold big', 2.6);
+  const next = ahead()!;
+  UI.banner('The front moves north', 'Build your new wall line. Your forward base is in the courtyard.', 'act', 5);
+  later(5.4, () => {
+    UI.banner(next.faction.land, next.faction.sub, 'act', 4.4);
+    Sfx.play('act');
+  });
+  Sfx.play('act');
+  // Time to dig in before the next wave.
+  if (G.phase === 'build') {
+    G.buildTimer += REST_CAPTURE;
+    G.buildTotal += REST_CAPTURE;
+  } else MS.rest += REST_CAPTURE;
+  emit('march', 'captured');
+  if (G.phase === 'build') Save.write();
+}
 
-  // The outpost round the gold vein, out past the new wall.
-  for (let i = MARCH.outpostWalls; i < L.walls.length; i++) K.wallSlot(i, f2);
-  K.towerSlot('otower', MARCH.outpost.tower.x, 90, f2, MARCH.outpost.tower.z);
-
-  // The old wall is inside now: stand on its far side to tear it down for coins.
-  for (let i = 0; i < CFG.map.segCount; i++) {
-    K.def({
-      id: 'tear' + i, group: 'Walls', pad: wallPoint(L.walls[i], 0, -2.2),
-      stages: [{
-        name: 'Tear Down Wall', icon: '⛏️', cost: 0, hold: 1.4, refund: () => refundOf(i),
-        req: { flag: 'mFront2', built: ['wall' + i] }, desc: 'An inner wall now. Hold to take it down', buy: () => tearDown(i),
-      }],
-    });
+/** The front's hall has fallen: the enemy takes the fortress back and the front falls back a line. */
+function fallBack(): void {
+  const f = MS.front;
+  if (f < 1) return;
+  const reg = regionOf(f)!;
+  const lost = reg.taken;
+  // Everything you built from the fortress north lies in ruins.
+  for (const s of St.allStructures()) if (s.alive && s.kind !== 'keep' && s.z < fortS(f) + 2) St.ruin(s);
+  if (lost) {
+    Base.ruinBase(lost);
+    lost.retake();
+  }
+  regionOf(f + 1)?.village?.lose();
+  // The line behind takes the brunt again: walls torn down there come back as ruins to rebuild.
+  for (let k = 0; k < CFG.map.segCount; k++) {
+    const i = lay.lineFirst[f - 1] + k;
+    if (!MS.torn.delete(i)) continue;
     const s = getSlot('wall' + i);
-    if (s) s.hide = () => torn.has(i);
+    if (s && s.stage > 0) {
+      // Rubble where it stood, to rebuild.
+      s.rebuild?.(s);
+      if (s.struct) St.ruin(s.struct);
+      else s.destroyed = true;
+    }
+    // Not torn down any more (loading the game mustn't tear it down again).
+    const t = getSlot('tear' + i);
+    if (t) t.stage = 0;
   }
+  // The siege pads and the banner are there to be used again.
+  for (const id of [`r${f}ram`, `r${f}catapult`, ...reg.forts.map((o) => o.id + 'claim')]) {
+    const s = getSlot(id);
+    if (!s) continue;
+    s.stage = 0;
+    s.paid = 0;
+  }
+  // Engines out on the field are lost with it.
+  for (const e of MS.siege) e.dispose();
+  MS.siege.length = 0;
+  MS.ease = [0.7];
+  setFront(f - 1);
+  MS.since = G.wavesCleared;
+  // The rest of the wave stays to hold what they've taken; war camps pitched past the fortress
+  // are inside their lines now (and would only send men to beat on its walls).
+  for (const e of enemies) if (e.alive && (e.hostile || e.z < fortS(f) + 2)) e.rout();
+  for (const c of camps) if (c.z < fortS(f) + 2) c.removed = true;
+  if (hero.alive && hero.z < fortS(f) + 1.6) {
+    hero.x = 0;
+    hero.z = fortS(f) + 3;
+  }
+  MS.rest += REST_FALL;
+  refreshPads(true);
+  UI.banner('The hall has fallen!', `${reg.faction.name} take the fortress back. Hold the line behind it`, 'red', 5);
+  Sfx.play('lose', 0.6);
+  G.shake = Math.max(G.shake, 0.6);
+  emit('march', 'fellBack');
 }
 
 function tearDown(i: number): void {
-  torn.add(i);
+  MS.torn.add(i);
   const w = St.S.walls[i];
   // Loading a game replays the purchase: no coins (the saved purse has them) and no show.
   if (G.phase !== 'menu' && w) {
@@ -137,164 +245,122 @@ function tearDown(i: number): void {
   St.removeWall(i);
 }
 
-// ───────────────────────────── The story ─────────────────────────────
-
-function reveal(animate: boolean): void {
-  Fort.raise(animate);
-  G.flags.mFort = true;
-  // The hero may go into the courtyard now (its walls and the stockade keep him from going round),
-  // and steps back off the line the walls rise on.
-  if (lay.front === 1) lay.minZ = FT.n + 1;
-  if (hero.z < FT.s + 1.6) hero.z = FT.s + 1.6;
-  if (!animate) return;
-  Fort.fillGuards(G.wavesCleared + 1);
-  newsT = 2.8;
-  emit('march', 'fortress');
-}
-
-/** The banner is yours: the fortress comes down and the front moves north. */
-function capture(animate: boolean): void {
-  if (Fort.state === 'taken') return;
-  Fort.fall(animate);
-  ram?.dispose();
-  ram = null;
-  lay.advance();
-  Nav.invalidate();
-  Units.repost();
-  SPAWN.x = MARCH.respawn.x;
-  SPAWN.z = MARCH.respawn.z;
-  G.flags.mFront2 = true;
-  G.flags.mLordDown = false;
-  G.flags.mRam = false;
-  trade?.show(true);
-  refreshPads(true);
-  if (!animate) return;
-  const w = G.wavesCleared + 1;
-  // His war chest: enough to put up the first of the new wall line and its towers.
-  const coins = Math.round(waveClearBonus(w) * 6 * Diff.coins(w));
-  dropCoins(MARCH.claim.x, MARCH.claim.z + 1.5, coins);
-  gainXp(40 + w * 6);
-  text(MARCH.claim.x, 4.5, MARCH.claim.z, `The fortress is yours! +${coins}`, 'gold big', 2.6);
-  UI.banner('The front moves north', 'Build your new wall line. Sell at the trading post in his hall.', 'act', 5);
-  Sfx.play('act');
-  emit('march', 'captured');
-  if (G.phase === 'build') Save.write();
-}
-
 function onWaveClear(info: unknown): void {
   const w = (info as { wave: number }).wave;
-  if (w >= ERA1 && Fort.state === 'hidden') reveal(true);
+  Base.mendHalls();
+  refillBand();
+  // Freed villages pay their tithe.
+  for (const reg of MS.regions) {
+    const v = reg.village;
+    if (v?.active && v.kind === 'tithe') addCoins(Math.round(waveClearBonus(w) * 0.25 * Diff.coins(w)));
+  }
+  const next = ahead();
+  if (!next || next.forts.some((f) => f.state !== 'hidden')) return;
+  if (MS.front === 0 ? w >= ERA1 : w - MS.since >= ERA) reveal(true);
 }
 
-function onLordDown(what: unknown): void {
-  if (what !== 'lordDown') return;
-  G.flags.mLordDown = true;
-  // His relic, as a boss's would be.
-  G.pendingRelics++;
-  UI.banner('The Warlord has fallen!', 'Stand on his banner to claim the fortress', 'gold', 4);
+function onMarch(what: unknown): void {
+  if (what === 'lordDown') {
+    // His relic, as a boss's would be.
+    G.pendingRelics++;
+    UI.banner('The lord has fallen!', 'Stand on his banner to claim the fortress', 'gold', 4);
+  } else if (what === 'seatLost') fallBack();
 }
 
 // ───────────────────────────── Every tick ─────────────────────────────
 
-/** The trading post in the hall: what you carry turns straight into coins. */
-function sellAtPost(dt: number): void {
-  const p = MARCH.trade;
-  if (Fort.state !== 'taken' || !hero.alive || !hero.stack.length || Math.abs(hero.x - p.x) > 1.4 || Math.abs(hero.z - p.z) > 1.4) {
-    sellT = 0;
-    return;
-  }
-  sellT -= dt;
-  const mul = CFG.market.valueMul[St.market.level - 1] * Stat.sellMul();
-  while (sellT <= 0 && hero.stack.length) {
-    sellT += 0.06;
-    const from = stackTop();
-    const t = popItem();
-    if (!t) break;
-    addCoins(Math.round(CFG.res[t].value * mul));
-    G.flags.firstSale = G.flags.firstCollect = true;
-    if (!G.autotest) {
-      const hall = new THREE.Vector3(MARCH.hall.x - 2.2, 1.2, MARCH.hall.z + MARCH.hall.hd);
-      fly(t, from, () => hall, { dur: 0.3, arc: 1 });
-      fly('coin', hall.clone(), () => new THREE.Vector3(hero.x, 1.3, hero.z), { dur: 0.35, arc: 0.8 });
-    }
-    Sfx.play('drop');
-    Sfx.play('coin', 0.6);
-  }
+/** Nobody of yours ends up behind the enemy's stockade (a crowd can squeeze someone through a palisade). */
+function keepOut(): void {
+  const reg = ahead();
+  if (!reg || !reg.stockade.up) return;
+  const s = fortS(reg.r);
+  const n = fortN(reg.r);
+  const behind = (u: { x: number; z: number }) => u.z < s - 0.2 && (u.z < n + 0.4 || !reg.holds.some((h) => Math.abs(u.x - h.cx) < h.hw - 0.4));
+  if (hero.alive && behind(hero)) hero.z = s + 1.4;
+  for (const u of soldiers) if (u.alive && behind(u)) u.z = s + 1.4;
+  for (const u of escorts) if (u.alive && behind(u)) u.z = s + 1.4;
 }
 
 function update(dt: number): void {
-  Fort.update(dt);
-  if (ram) {
-    ram.update(dt);
-    if (ram.removed) {
-      ram.dispose();
-      ram = null;
-      // Another can be built in a moment.
-      const s = getSlot('ram');
-      if (s) {
-        s.stage = 0;
-        s.paid = 0;
-        s.cooldown = 6;
-      }
+  keepOut();
+  for (const reg of MS.regions) reg.update(dt);
+  for (let i = MS.siege.length - 1; i >= 0; i--) {
+    const e = MS.siege[i];
+    e.update(dt);
+    if (!e.removed) continue;
+    e.dispose();
+    MS.siege.splice(i, 1);
+    // Another can be built in a moment.
+    const s = getSlot(`r${MS.front + 1}${e.kind}`);
+    if (s) {
+      s.stage = 0;
+      s.paid = 0;
+      s.cooldown = 6;
     }
   }
-  G.flags.mRam = Fort.state === 'standing' && !ram;
-  sellAtPost(dt);
-  if (newsT > 0) {
-    newsT -= dt;
-    if (newsT <= 0) {
-      UI.banner("The Warlord's fortress", 'Build a battering ram and walk beside it to his gate', 'act', 5);
-      Sfx.play('act');
-    }
+  Base.updateBases(dt);
+  spawnT -= dt;
+  if (spawnT <= 0) {
+    spawnT = 0.5;
+    const p = Base.spawnPoint();
+    SPAWN.x = p.x;
+    SPAWN.z = p.z;
   }
-  if (welcomeT > 0) {
-    welcomeT -= dt;
-    if (welcomeT <= 0) UI.banner('The March North', `Hold the valley for ${ERA1} waves, then push north`, 'gold', 4);
+  for (let i = news.length - 1; i >= 0; i--) {
+    news[i].t -= dt;
+    if (news[i].t <= 0) {
+      news[i].show();
+      news.splice(i, 1);
+    }
   }
   if (hintT > 0) hintT -= dt;
-  else if (Fort.state === 'standing' && !ram && hero.alive && Math.hypot(hero.x, hero.z - FT.s) < 6) {
-    hintT = 14;
-    UI.toast('Only a battering ram breaks this gate. Build one behind your wall');
+  else {
+    const reg = ahead();
+    const gate = reg?.forts.find((f) => f.state === 'standing' && hero.alive && Math.hypot(hero.x - f.gatePoint.x, hero.z - f.gatePoint.z) < 6);
+    if (gate && !MS.siege.some((e) => e.alive)) {
+      hintT = 14;
+      UI.toast('Only a battering ram breaks this gate. Build one behind your wall');
+    }
   }
 }
 
 // ───────────────────────────── Objective ─────────────────────────────
 
 function objective(): Objective | null {
-  switch (Fort.state) {
-    case 'standing': {
-      if (!ram) {
-        const s = getSlot('ram');
-        if (!s?.visible) return null;
-        const short = RAM_COST - s.paid > G.coins;
-        return { text: short ? `Save ${RAM_COST} coins for a battering ram` : 'Build a battering ram behind the wall', target: s.pad };
-      }
-      if (ram.atGate) return { text: 'Guard the ram while it breaks the gate', target: { x: 0, z: FT.s + 2 } };
-      return { text: ram.escorted ? 'Keep going: the ram rolls while you are beside it' : 'Walk beside the ram to roll it to the fortress gate', target: { x: ram.x, z: ram.z } };
+  const reg = ahead();
+  if (reg && reg.forts.some((f) => f.held)) {
+    const fallen = reg.forts.find((f) => f.state === 'fallen');
+    if (fallen) return { text: 'Stand on the banner to claim the fortress', target: fallen.claim };
+    const br = reg.forts.find((f) => f.state === 'breached');
+    if (br) return { text: `The gate is down! Defeat ${CFG.enemies[reg.faction.lord].name}`, target: br.lord ? { x: br.lord.x, z: br.lord.z } : null };
+    const ram = MS.siege.find((e) => e.alive && e.kind === 'ram');
+    if (!ram) {
+      const s = getSlot(`r${reg.r}ram`);
+      if (!s?.visible) return null;
+      const cost = costOf(s) - s.paid;
+      return { text: cost > G.coins ? `Save ${cost} coins for a battering ram` : 'Build a battering ram behind the wall', target: s.pad };
     }
-    case 'breached':
-      return { text: 'The gate is down! Defeat the Warlord', target: Fort.lord ? { x: Fort.lord.x, z: Fort.lord.z } : null };
-    case 'fallen':
-      return { text: 'Stand on the banner to claim the fortress', target: MARCH.claim };
-    case 'taken': {
-      let built = 0;
-      let pad: { x: number; z: number } | null = null;
-      let bd = Infinity;
-      for (let k = 0; k < CFG.map.segCount; k++) {
-        const s = getSlot('wall' + (MARCH.secondWalls + k));
-        if (!s) continue;
-        if (s.stage > 0) built++;
-        else if (s.visible) {
-          const d = Math.hypot(s.pad.x - hero.x, s.pad.z - hero.z);
-          if (d < bd) {
-            bd = d;
-            pad = s.pad;
-          }
+    if (ram.atGate && ram.target) return { text: 'Guard the ram while it breaks the gate', target: { x: ram.target.gatePoint.x, z: ram.target.gatePoint.z + 1 } };
+    const side = reg.land.fork ? ' (it heads for the hold on your side)' : '';
+    return { text: ram.escorted ? 'Keep going: the ram rolls while you are beside it' : `Walk beside the ram to roll it to the gate${side}`, target: { x: ram.x, z: ram.z } };
+  }
+  if (MS.front >= 1) {
+    let built = 0;
+    let pad: { x: number; z: number } | null = null;
+    let bd = Infinity;
+    for (let k = 0; k < CFG.map.segCount; k++) {
+      const s = getSlot('wall' + (lay.lineFirst[MS.front] + k));
+      if (!s) continue;
+      if (s.stage > 0) built++;
+      else if (s.visible) {
+        const d = Math.hypot(s.pad.x - hero.x, s.pad.z - hero.z);
+        if (d < bd) {
+          bd = d;
+          pad = s.pad;
         }
       }
-      if (built < 4 && pad) return { text: 'Build your new wall line in the north', target: pad };
-      return null;
     }
+    if (built < 4 && pad) return { text: 'Build your new wall line in the north', target: pad };
   }
   return null;
 }
@@ -302,113 +368,248 @@ function objective(): Objective | null {
 // ───────────────────────────── Save ─────────────────────────────
 
 interface MarchSave {
-  fort: FortSave;
-  /** A ram out on the field: x, z, health. */
-  ram: [number, number, number] | null;
+  v: 2;
+  seed: number;
+  front: number;
+  since: number;
+  chose: Record<number, -1 | 1>;
+  /** Lands laid out. */
+  lands: number;
+  forts: Record<string, FortSave>;
+  villages: Record<number, 'held' | 'free'>;
+  /** Siege engines out on the field: kind, x, z, health. */
+  siege: [SiegeKind, number, number, number][];
+  /** The front hall's health. */
+  hall: number;
+  rest: number;
+  ease: number[];
 }
 
 function save(): MarchSave {
+  const forts: Record<string, FortSave> = {};
+  const villages: Record<number, 'held' | 'free'> = {};
+  for (const reg of MS.regions) {
+    for (const f of reg.forts) forts[f.id] = f.save();
+    if (reg.village) villages[reg.r] = reg.village.state;
+  }
+  const hall = Base.seat();
   return {
-    fort: Fort.save(),
-    ram: ram?.alive ? [+ram.x.toFixed(2), +ram.z.toFixed(2), +(ram.hp / ram.maxHp).toFixed(3)] : null,
+    v: 2,
+    seed: MS.seed,
+    front: MS.front,
+    since: MS.since,
+    chose: { ...MS.chose },
+    lands: MS.regions.length,
+    forts,
+    villages,
+    siege: MS.siege.filter((e) => e.alive).map((e) => [e.kind, +e.x.toFixed(2), +e.z.toFixed(2), +(e.hp / e.maxHp).toFixed(3)]),
+    hall: hall ? +(hall.hp / hall.maxHp).toFixed(3) : 1,
+    rest: MS.rest,
+    ease: [...MS.ease],
   };
 }
 
-function restore(data: unknown, d: SaveData): void {
+const asSave = (data: unknown): MarchSave | null => {
   const m = data as MarchSave | undefined;
-  // The fortress is as strong as the wave it's at.
+  return m && m.v === 2 ? m : null;
+};
+
+/** Before the purchases are replayed: lay the lands out again (their walls and pads must exist). */
+function prepare(data: unknown): void {
+  const m = asSave(data);
+  if (!m) return;
+  MS.seed = m.seed;
+  MS.chose = { ...m.chose };
+  for (let r = MS.regions.length + 1; r <= m.lands; r++) openLand(r);
+  layHorizon();
+}
+
+function restore(data: unknown, d: SaveData): void {
+  const m = asSave(data);
+  // The fortresses are as strong as the wave they're at.
   G.wavesCleared = d.wavesCleared;
-  if (d.wavesCleared >= ERA1) reveal(false);
-  if (m?.fort?.state === 'taken') {
-    capture(false);
-    return;
+  if (!m) return;
+  MS.since = m.since;
+  MS.rest = m.rest || 0;
+  MS.ease = [...(m.ease ?? [])];
+  for (const reg of MS.regions) {
+    for (const f of reg.forts) f.restore(m.forts[f.id]);
+    if (reg.village && m.villages[reg.r] === 'free') reg.village.free(false);
+    for (const f of reg.forts) Base.settleBase(f);
   }
-  Fort.restore(m?.fort);
-  G.flags.mLordDown = Fort.state === 'fallen';
-  Fort.fillGuards(d.wavesCleared + 1);
-  if (m?.ram && Fort.state === 'standing') ram = rollOut(m.ram[0], m.ram[1], Math.max(0.05, m.ram[2]), true);
+  setFront(m.front);
+  const reg = ahead();
+  for (const f of reg?.forts ?? []) f.fillGuards(d.wavesCleared + 1);
+  for (const r of MS.regions) r.village?.fillGuards(d.wavesCleared + 1);
+  for (const [kind, x, z, hp] of m.siege) if (reg) MS.siege.push(rollOut(kind, x, z, () => reg.forts, Math.max(0.05, hp), true));
+  const hall = Base.seat();
+  if (hall) hall.hp = hall.maxHp * Math.max(0.05, Math.min(1, m.hall));
+  refillBand();
 }
 
 // ───────────────────────────── The autotest bot ─────────────────────────────
 
-/** What the bot's hero should do for the siege: clear the ram's way, burn the towers, walk it in, fight, claim. */
+/** Which hold the bot takes at a fork. */
+const botSide = (): -1 | 1 => ((MS.seed >> 3) & 1 ? 1 : -1);
+
+/** What the bot's hero should do for the March: free villages, then the siege (clear the ram's way, burn towers, walk it in, fight, claim). */
 function botGoal(): { x: number; z: number; near: number } | null {
   if (!hero.alive) return null;
-  switch (Fort.state) {
-    case 'standing': {
-      if (!ram?.alive) return null;
-      let foe: { x: number; z: number } | null = null;
-      let bd = 7;
-      for (const e of enemies) {
-        if (!e.alive || e.flyH > 4 || e.emergeT > 0) continue;
-        const d = Math.hypot(e.x - ram.x, e.z - ram.z);
-        if (d < bd) {
-          bd = d;
-          foe = e;
-        }
-      }
-      if (foe) return { x: foe.x, z: foe.z, near: 1.2 };
-      const tw = Fort.towers.find((t) => t.alive && Math.hypot(t.x - ram!.x, t.z - ram!.z) < 13);
-      if (tw) return { x: tw.x, z: tw.z + 1.9, near: 0.3 };
-      return { x: ram.x, z: ram.z + 2.4, near: 0.5 };
-    }
-    case 'breached':
-      return Fort.lord?.alive ? { x: Fort.lord.x, z: Fort.lord.z, near: 1.4 } : null;
-    case 'fallen':
-      return { x: MARCH.claim.x, z: MARCH.claim.z, near: 0.2 };
+  for (const reg of MS.regions) {
+    const v = reg.village;
+    if (!v || !v.reachable || v.state !== 'held') continue;
+    const g = v.guardsLeft[0];
+    if (g) return { x: g.x, z: g.z, near: 1.2 };
+    return { x: v.x, z: v.z + 1.8, near: 0.2 };
   }
-  return null;
+  const reg = ahead();
+  if (!reg) return null;
+  const fallen = reg.forts.find((f) => f.state === 'fallen');
+  if (fallen) return { x: fallen.claim.x, z: fallen.claim.z, near: 0.2 };
+  const br = reg.forts.find((f) => f.state === 'breached');
+  if (br) return br.lord?.alive ? { x: br.lord.x, z: br.lord.z, near: 1.4 } : null;
+  const ram = MS.siege.find((e) => e.alive && e.kind === 'ram') ?? MS.siege.find((e) => e.alive);
+  if (!ram || !reg.forts.some((f) => f.state === 'standing')) return null;
+  let foe: { x: number; z: number } | null = null;
+  let bd = 7;
+  for (const e of enemies) {
+    if (!e.alive || e.flyH > 4 || e.emergeT > 0) continue;
+    const d = Math.hypot(e.x - ram.x, e.z - ram.z);
+    if (d < bd) {
+      bd = d;
+      foe = e;
+    }
+  }
+  if (foe) return { x: foe.x, z: foe.z, near: 1.2 };
+  const tw = reg.forts.flatMap((f) => f.towers).find((t) => t.alive && Math.hypot(t.x - ram.x, t.z - ram.z) < 13);
+  if (tw) return { x: tw.x, z: tw.z + 1.9, near: 0.3 };
+  // Walk on the side of the hold to take (the ram heads for the one on the hero's side).
+  return { x: ram.x + (reg.land.fork ? botSide() * 1.6 : 0), z: ram.z + 2.4, near: 0.5 };
+}
+
+function botNote(): string {
+  const reg = ahead();
+  const parts: string[] = [`F${MS.front}`];
+  if (reg) {
+    parts.push(reg.faction.id.slice(0, 3) + (reg.land.fork ? ' fork' : ''));
+    for (const f of reg.forts) {
+      if (f.state === 'hidden') continue;
+      let s = `${f.id}:${f.state}`;
+      if (f.state === 'standing') s += ` gate ${Math.round((f.gateHp / f.gateMax) * 100)}% t${f.towers.filter((t) => t.alive).length}`;
+      if (f.lord?.alive) s += ` lord ${Math.round((f.lord.hp / f.lord.maxHp) * 100)}%`;
+      parts.push(s);
+    }
+  }
+  for (const e of MS.siege) if (e.alive) parts.push(`${e.kind} ${Math.round((e.hp / e.maxHp) * 100)}% z${Math.round(e.z)}`);
+  const hall = Base.seat();
+  if (hall) parts.push(`hall ${Math.round((hall.hp / hall.maxHp) * 100)}%`);
+  if (MS.torn.size) parts.push(`torn ${MS.torn.size}`);
+  const free = MS.regions.filter((r) => r.village?.state === 'free').map((r) => r.village!.kind[0]).join('');
+  if (free) parts.push(`vil ${free}`);
+  const b = Base.baseNote();
+  if (b) parts.push(`base ${b}`);
+  if (MS.companies) parts.push(`band ${bandSize()}`);
+  return parts.join(' ');
 }
 
 // ───────────────────────────── Hooks ─────────────────────────────
 
 /** Plug the March into the shared game (only when it's the mode being played). */
 function install(): void {
-  // The Warlord waits in his fortress: wave 20 brings another chieftain instead.
-  setBoss(20, 'chieftain');
+  // ?seed=N lays the same March out every time (for testing).
+  const fixed = Number(new URLSearchParams(location.search).get('seed'));
+  MS.seed = fixed > 0 ? fixed : newSeed();
+  Acts.capture = capture;
+  Acts.tear = tearDown;
   on('waveClear', onWaveClear);
-  on('waveStart', (w) => Fort.fillGuards(w as number));
+  on('waveStart', (w) => {
+    for (const f of ahead()?.forts ?? []) f.fillGuards(w as number);
+    for (const r of MS.regions) r.village?.fillGuards(w as number);
+  });
   // A word on what this game is, after the Act I banner of a new one.
   on('actStart', (a) => {
-    if (a === 1 && G.wavesCleared === 0) welcomeT = 2.4;
+    if (a === 1 && G.wavesCleared === 0) later(2.4, () => UI.banner('The March North', `Hold the valley for ${ERA1} waves, then push north`, 'gold', 4));
   });
-  on('march', onLordDown);
-  Hooks.slots = defineSlots;
+  on('march', onMarch);
+  Hooks.slots = () => {
+    openLand(1);
+    defineArmy();
+    // Once the front has moved, the valley line's towers and traps guard nothing: the ones never built stop being offered.
+    for (const id of ['tower1', 'tower2', 'tower3', 'tower4', 'ballista', 'frost', 'mage', 'fire', 'spire', 'cannon1', 'cannon2', 'catapult', 'spikes0', 'spikes1', 'spikes2', 'tar1', 'tar2']) {
+      const s = getSlot(id);
+      if (s) s.hide = () => MS.front > 0 && s.stage === 0 && !s.destroyed;
+    }
+    for (let i = 0; i < CFG.map.segCount; i++) {
+      const s = getSlot('wall' + i);
+      if (s) s.hide = () => MS.torn.has(i);
+    }
+  };
   Hooks.init = () => {
-    trade = makeStaticPad(MARCH.trade.x, MARCH.trade.z, 'sell', 'Trading Post', 'Sell here: the coins go straight to you');
-    trade.show(false);
+    for (const f of MS.regions[0].forts) Base.prepareBase(f);
+    layHorizon();
   };
   Hooks.update = update;
   Hooks.save = save;
+  Hooks.prepare = prepare;
   Hooks.restore = restore;
   Hooks.objective = objective;
   Hooks.botGoal = botGoal;
-  Hooks.botNote = () => {
-    const parts: string[] = [Fort.state];
-    if (Fort.state === 'standing') parts.push(`gate ${Math.round((Fort.gateHp / Fort.gateMax) * 100)}%`, `towers ${Fort.towers.filter((t) => t.alive).length}`);
-    if (ram) parts.push(`ram ${Math.round((ram.hp / ram.maxHp) * 100)}% z${Math.round(ram.z)}`);
-    if (Fort.lord?.alive) parts.push(`lord ${Math.round((Fort.lord.hp / Fort.lord.maxHp) * 100)}%`);
-    if (torn.size) parts.push(`torn ${torn.size}`);
-    return parts.join(' ');
+  Hooks.botNote = botNote;
+  Hooks.botSell = () => {
+    const b = Base.frontBase();
+    return b ? holdAt(b.hold, SPOT.trade[0], SPOT.trade[1]) : null;
   };
-  Hooks.reserved = () => [
-    { x: 0, z: (FT.s + FT.n) / 2, hw: (FT.e - FT.w) / 2 + 1.5, hd: (FT.s - FT.n) / 2 + 1.5 },
-    { x: -22, z: FT.s, hw: 9, hd: 1.6 },
-    { x: 22, z: FT.s, hw: 9, hd: 1.6 },
-    { x: MARCH.trade.x, z: MARCH.trade.z, hw: 1.6, hd: 1.6 },
-  ];
+  // Whose land the enemy comes from: their look, their roster, their bosses.
+  const foes = () => (ahead() ?? MS.regions[MS.regions.length - 1])?.faction ?? FACTIONS.raiders;
+  Hooks.act = () => foes().act;
+  Hooks.roster = (w) => (foes().id === 'raiders' && w <= 20 ? null : foes().roster);
+  Hooks.boss = (w) => (w % 10 === 0 ? bossFor(foes(), w) : null);
+  // Their own champions once the waves are strong enough for them (Classic's before that).
+  Hooks.champions = (w) => (w >= 30 ? foes().champions : null);
+  Hooks.buildBonus = (next) => {
+    let b = MS.rest;
+    MS.rest = 0;
+    if (next % 5 === 0 && next >= 15) b += REST_LULL;
+    if (b > 0 && !G.autotest) later(2.6, () => UI.banner('A lull', `${b} more seconds before wave ${next}: go and see to things`, 'gold', 3.4));
+    return b;
+  };
+  Hooks.waveScale = () => MS.ease.shift() ?? 1;
+  Hooks.seat = Base.seat;
+  Hooks.treasury = () => {
+    const b = Base.frontBase();
+    return b ? holdAt(b.hold, SPOT.trade[0], SPOT.trade[1]) : null;
+  };
+  Hooks.door = Base.musterPoint;
+  Hooks.soldierBonus = () => 3 * MS.regions.filter((r) => r.village?.active && r.village.kind === 'militia').length;
+  Hooks.speedAt = Base.speedAt;
+  Hooks.rebuildMul = Base.rebuildShare;
+  Hooks.reserved = () => {
+    const h = MS.regions[0].holds[0];
+    return [
+      { x: h.cx, z: (h.s + h.n) / 2, hw: h.hw + 1.5, hd: (h.s - h.n) / 2 + 1.5 },
+      { x: -22, z: h.s, hw: 9, hd: 1.6 },
+      { x: 22, z: h.s, hw: 9, hd: 1.6 },
+    ];
+  };
 }
 if (isMarch) install();
 
 /** For the console (?debug: HH.March). */
 export const March = {
-  get fort() {
-    return Fort;
-  },
-  get ram() {
-    return ram;
+  state: MS,
+  get ahead() {
+    return ahead();
   },
   reveal: () => reveal(true),
-  capture: () => capture(true),
-  torn,
+  /** Take the hold on `side` (-1 west, 1 east; the only one if there's no fork) of the fortress ahead. */
+  capture: (side: -1 | 0 | 1 = 0) => {
+    const reg = ahead();
+    if (!reg) return;
+    reveal(false);
+    const f = reg.forts.find((o) => o.hold.side === side) ?? reg.forts[0];
+    capture(f, true);
+  },
+  fallBack,
+  bases: Base.bases,
+  VILLAGE_INFO,
 };

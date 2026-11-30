@@ -60,6 +60,8 @@ export interface Layout {
    * waves far deadlier (wave 95 with the hero standing by: eight of ten lost, against two of eleven).
    */
   fieldPaths: boolean;
+  /** The stretch of map the flow fields cover (the March North's moves with its front); the whole map if not set. */
+  navBox?: { minZ: number; maxZ: number };
 }
 
 /** A point by a wall: `along` it from the centre, `inward` toward home (negative: out in front). */

@@ -11,7 +11,7 @@ import {
 import { Bar, burst, fly, pop, text, lightning, beam, ring, fire, puff, spark, shakeAt, scorch } from './fx';
 import { Sfx } from './audio';
 import { emit, on } from './events';
-import { enemies, soldiers, rangers, Units, applySlow, defenders, type Enemy } from './units';
+import { enemies, Units, applySlow, defenders, type Enemy } from './units';
 import { Proj } from './projectiles';
 import { hero, popItem, stackTop, maxHp as heroMaxHp } from './hero';
 import { Stat } from './progress';
@@ -19,6 +19,7 @@ import type { Slot } from './pads';
 import { lerp, aimPoint } from './util';
 import { L, wallSize, type WallSlot } from './layout';
 import { Nav } from './nav';
+import { Hooks, type Seat } from './hooks';
 
 // ───────────────────────────── Colliders ─────────────────────────────
 
@@ -385,7 +386,7 @@ interface Line {
 const slotAlong = (w: WallSlot): number => (w.alongX ? w.x : w.z);
 const lines: Line[] = [];
 const lineOf: number[] = [];
-L.walls.forEach((w, i) => {
+function indexLine(w: WallSlot, i: number): void {
   const c = w.alongX ? w.z : w.x;
   let li = lines.findIndex((l) => l.alongX === w.alongX && Math.abs(l.c - c) < 1e-3);
   if (li < 0) {
@@ -394,8 +395,27 @@ L.walls.forEach((w, i) => {
   }
   lines[li].slots.push(i);
   lineOf[i] = li;
-});
+}
+L.walls.forEach(indexLine);
 for (const l of lines) l.slots.sort((a, b) => slotAlong(L.walls[a]) - slotAlong(L.walls[b]));
+
+/** More places for walls (the March North lays out each new land as it opens). Returns the first new slot. */
+export function addWalls(list: WallSlot[]): number {
+  const first = L.walls.length;
+  for (const w of list) {
+    const i = L.walls.length;
+    L.walls.push(w);
+    S.walls.push(null);
+    indexLine(w, i);
+  }
+  for (const l of lines) l.slots.sort((a, b) => slotAlong(L.walls[a]) - slotAlong(L.walls[b]));
+  return first;
+}
+
+/** What enemies march on once nothing else is in reach: the keep, or a game mode's own (the March's forward hall). */
+export const seat = (): Seat => Hooks.seat?.() ?? S.keep;
+/** Where thieves run for the coins. */
+export const treasury = (): { x: number; z: number } => Hooks.treasury?.() ?? market.coin;
 
 const slotStands = (i: number): boolean => !!S.walls[i]?.alive;
 
@@ -641,11 +661,22 @@ export function initBase(): void {
   Nav.bind({
     minX: M.minX,
     maxX: M.maxX,
-    minZ: M.minZ,
-    maxZ: M.maxZ,
+    // A game mode may move the window the fields cover (the March North's follows its front).
+    get minZ() {
+      return L.navBox?.minZ ?? M.minZ;
+    },
+    get maxZ() {
+      return L.navBox?.maxZ ?? M.maxZ;
+    },
     blocks: () => colliders,
-    goal: (g) =>
-      g === 'exit' ? { northOf: M.spawnZ + 1 } : g === 'market' ? { box: { x: market.coin.x, z: market.coin.z, hw: 0.5, hd: 0.5 } } : { box: S.keep },
+    goal: (g) => {
+      if (g === 'exit') return { northOf: M.spawnZ + 1 };
+      if (g === 'market') {
+        const t = treasury();
+        return { box: { x: t.x, z: t.z, hw: 0.5, hd: 0.5 } };
+      }
+      return { box: seat() };
+    },
   });
 }
 
@@ -1061,7 +1092,7 @@ function updatePile(): void {
 // ───────────────────────────── Combat ─────────────────────────────
 
 const _near: { e: Enemy; d: number }[] = [];
-function nearestEnemies(x: number, z: number, range: number, n: number, minRange = 0, ground = false): Enemy[] {
+export function nearestEnemies(x: number, z: number, range: number, n: number, minRange = 0, ground = false): Enemy[] {
   _near.length = 0;
   for (const e of enemies) {
     if (!e.alive || (ground && e.flying)) continue;
@@ -1402,8 +1433,7 @@ function updateBarracks(dt: number): void {
     if (b.level <= 0) continue;
     const ranged = b === range;
     const cap = Units.soldierCap(ranged);
-    const list = ranged ? rangers : soldiers;
-    const alive = list.filter((s) => s.alive).length;
+    const alive = Units.garrison(ranged);
     if (alive < cap) {
       b.trainT += dt;
       const need = ranged ? CFG.ranger.train * (1 - 0.08 * G.research.drill) : Stat.trainTime();

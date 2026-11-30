@@ -91,7 +91,8 @@ function tunnelSpot(): { x: number; z: number } {
   let bs = -Infinity;
   for (let i = 0; i < 40; i++) {
     const x = (Math.random() * 2 - 1) * 23;
-    const z = -13 + Math.random() * 21;
+    // Behind the front line (Classic's is the one line at z -20; the March North's moves north).
+    const z = L.frontZ + 7 + Math.random() * 21;
     let blocked = false;
     for (const c of St.colliders) {
       if (Math.abs(x - c.x) < c.hw + 1.8 && Math.abs(z - c.z) < c.hd + 1.8) {
@@ -199,7 +200,8 @@ function updateDanger(dt: number): void {
   Danger.inside = inside;
   Danger.boss = boss;
   const wave = G.phase === 'wave';
-  const kr = St.S.keep ? St.S.keep.hp / St.S.keep.maxHp : 1;
+  const st = St.S.keep ? St.seat() : null;
+  const kr = st ? st.hp / st.maxHp : 1;
   let lvl = wave ? 0.2 : 0;
   if (wave) {
     lvl += 0.3 * Math.min(1, prox / 30);

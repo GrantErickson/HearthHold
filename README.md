@@ -41,11 +41,17 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
   no); lose the same wave twice and it offers an easier retry.
 - **Game speed** 1× to 3×, day/night, act seasons and weather.
 - **New, in development: the March North.** A second game on the main menu, open
-  to everyone: hold the valley for ten waves, then build a battering ram, walk
-  it to the Warlord's gate with your soldiers behind you, beat him and claim his
-  fortress. The map opens north: a new wall line to build, a trading post in his
-  hall, a gold outpost out in the raider lands, and the old wall to keep or tear
-  down for coins. No orders: everything is done by walking. It has its own save.
+  to everyone and open-ended: hold the valley for ten waves, then push north land
+  by land. Each land's people raise a fortress: walk a battering ram (or a
+  catapult) to its gate with your soldiers behind you, beat its lord and claim
+  his banner. The front moves up to a new wall line, the captured fortress
+  becomes a forward base (field camp, barracks, road home, hiring hall,
+  workshop, supply wagon), and out on the next field there's an outpost to
+  build and a village to free. Research and the castle stay at home, so the
+  game is about holding the front while going back to earn and upgrade. Lose
+  the front's hall and you fall back a line. Five peoples, forks in the road,
+  and a new shuffle every game. No orders: everything is done by walking. It has
+  its own save.
 
 The full design is in [SPEC.md](SPEC.md).
 
@@ -122,7 +128,7 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/layout.ts`                                  | Where walls stand (slots anywhere, either way round) and the garrison's posts |
 | `src/nav.ts`                                     | Flow fields: how enemies can find their way round buildings               |
 | `src/mode.ts`, `src/hooks.ts`                    | Which game is being played, and where a game mode plugs into the shared one |
-| `src/march/`                                     | The March North: its ground (`layout.ts`), the Warlord's fortress, your battering ram, the story and its pads (`march.ts`), the fortress models |
+| `src/march/`                                     | The March North: the ground (`layout.ts`), the peoples (`factions.ts`), each game's shuffle (`plan.ts`), laying a land out (`region.ts`), fortresses, siege engines (`ram.ts`), forward bases and the hall (`base.ts`), villages, the warband (`army.ts`), the story, saving and the bot (`march.ts`) |
 | `src/projectiles.ts`                             | Arrows, magic bolts, boulders, ballista bolts, fireballs, meteors         |
 | `src/world.ts`                                   | Ground, grass, scenery, trees / rocks / gold / crystals                   |
 | `src/env.ts`                                     | Lighting, day/night, act palettes, seasons and weather                    |
@@ -152,8 +158,8 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
   `/?walls=outer`) for a second line of walls out on the field, `&walls=ring`
   for a pen of walls running both ways, or `&paths=field` to have enemies find
   their way by flow fields. Add `&march` to play the March North instead
-  (`/?march` opens it outside the bot too); the report then follows the siege
-  in a `march` column.
+  (`/?march` opens it outside the bot too; `&seed=N` lays out the same lands
+  every time); the report then follows the march in a `march` column.
 - **Skip ahead to a later wave:** on the dev server, the main menu has a
   *Skip ahead* panel. Pick a wave (or an act / boss shortcut), a starting base
   and optional god mode. You can also link straight to it, e.g.

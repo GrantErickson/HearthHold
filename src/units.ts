@@ -18,6 +18,7 @@ import { CampFx, campNear, type Breakable } from './camps';
 import { Diff } from './difficulty';
 import { L, wallPoint, outFacing, type PostDef } from './layout';
 import { Nav, type Goal } from './nav';
+import { Hooks } from './hooks';
 
 const MAP = CFG.map;
 /** Enemy damage for a wave at the current difficulty. */
@@ -542,8 +543,9 @@ export class Enemy implements Target {
         this.goal.x = clamp(this.goal.x, MAP.minX + 2, MAP.maxX - 2);
         this.goal.z = MAP.spawnZ - 3;
       } else {
-        this.goal.x = St.market.coin.x;
-        this.goal.z = St.market.coin.z;
+        const t = St.treasury();
+        this.goal.x = t.x;
+        this.goal.z = t.z;
       }
       this.target = this.goal;
       return;
@@ -553,7 +555,7 @@ export class Enemy implements Target {
       return;
     }
     if (d.hunter) {
-      this.target = St.nearestStructure(this.x, this.z, 60, false) ?? St.S.keep;
+      this.target = St.nearestStructure(this.x, this.z, 60, false) ?? St.seat();
       return;
     }
     const passWalls = this.flying || !!d.ethereal;
@@ -578,24 +580,24 @@ export class Enemy implements Target {
         best = t;
       }
     }
-    this.target = best ?? St.S.keep;
+    this.target = best ?? St.seat();
   }
 
   private siegeTarget(): Target {
     if (L.depth(this.x, this.z) < 0) {
       // Out on the field: the wall straight in front. Trebuchets lob at the stretch on the way to the keep.
-      const seg = this.type === 'trebuchet' ? St.wallBetween(this.x, this.z, ...aimPoint(this.x, this.z, St.S.keep)) : St.wallInFront(this.x, this.z);
+      const seg = this.type === 'trebuchet' ? St.wallBetween(this.x, this.z, ...aimPoint(this.x, this.z, St.seat())) : St.wallInFront(this.x, this.z);
       if (seg) return seg;
     }
-    if (this.d.lob) return St.nearestStructure(this.x, this.z, 80, true) ?? St.S.keep;
-    return St.nearestStructure(this.x, this.z, 10, false) ?? St.S.keep;
+    if (this.d.lob) return St.nearestStructure(this.x, this.z, 80, true) ?? St.seat();
+    return St.nearestStructure(this.x, this.z, 10, false) ?? St.seat();
   }
 
   /** Where a far target is found by following a flow field, rather than in a straight line. */
   private fieldGoal(tgt: Target): Goal | null {
     if (this.routed || (this.d.thief && this.fleeing)) return 'exit';
     if (this.d.thief) return Math.hypot(tgt.x - this.x, tgt.z - this.z) > 2 ? 'market' : null;
-    if (tgt === St.S.keep) return surfDist(this.x, this.z, this.r, tgt) > 2.5 ? 'keep' : null;
+    if (tgt === St.seat()) return surfDist(this.x, this.z, this.r, tgt) > 2.5 ? 'keep' : null;
     return null;
   }
 
@@ -865,7 +867,7 @@ export class Enemy implements Target {
       this.pickTarget();
     }
 
-    let tgt: Target = this.target ?? St.S.keep;
+    let tgt: Target = this.target ?? St.seat();
     let moveTo: [number, number] | null = null;
     /** Heading from a flow field (null: straight at the target). */
     let head: { x: number; z: number } | null = null;
@@ -1001,7 +1003,7 @@ export class Enemy implements Target {
   private steal(): void {
     if (this.fleeing) return;
     const cap = 60 + this.wave * 28;
-    let take = Math.min(cap, St.market.pile);
+    let take = St.treasury() === St.market.coin ? Math.min(cap, St.market.pile) : 0;
     St.market.pile -= take;
     const purse = Math.min(cap - take, Math.floor(G.coins * 0.15 * Diff.now(this.wave).steal));
     G.coins -= purse;
@@ -1109,7 +1111,7 @@ export class Enemy implements Target {
         Proj.magic(this.x, sy, this.z, t, dmg, col, true, (hit) => {
           if (!slow) return;
           if (hit === hero) heroSlow(slow, 2);
-          else if (hit.isStruct) (hit as St.Structure).freeze(1.2);
+          else if (hit.isStruct) (hit as St.Structure).freeze?.(1.2);
           else applySlow(hit as unknown as Statused, slow, 2);
         });
         Sfx.at('magic', this.x, this.z, 0.4);
@@ -1272,6 +1274,8 @@ export class Soldier implements Target {
   post: Post;
   /** Place in the escort ring while following the hero. */
   slot = 0;
+  /** A company of the hero's warband (the March North's): follows him everywhere, never posted on a wall. */
+  band = false;
   target: Enemy | Breakable | null = null;
   atkT = 0;
   retargetT = 0;
@@ -1290,7 +1294,7 @@ export class Soldier implements Target {
     this.post = post;
     this.ranged = ranged;
     this.r = ranged ? CFG.ranger.r : CFG.soldier.r;
-    const door = ranged ? St.range.door : St.barracks.door;
+    const door = Hooks.door?.(ranged) ?? (ranged ? St.range.door : St.barracks.door);
     this.x = door.x;
     this.z = door.z;
     this.refreshStats();
@@ -1363,7 +1367,7 @@ export class Soldier implements Target {
       }
       return best;
     }
-    if (Sally.active) {
+    if (Sally.active || this.band) {
       // Out with the hero: fight whatever is around him, then tear down the camp.
       for (const e of enemies) {
         if (!e.alive || e.flying || e.emergeT > 0 || e.climbT > 0) continue;
@@ -1402,7 +1406,7 @@ export class Soldier implements Target {
     [dx, dz] = St.steer(this.x, this.z, dx, dz, this.r);
     let sp = CFG.soldier.speed;
     // Running to catch up with the hero.
-    if (fast) sp = Math.max(sp, Stat.heroSpeed() * 0.92);
+    if (fast) sp = Math.max(sp, Stat.heroSpeed() * 0.92 * (Hooks.speedAt?.(this.x, this.z) ?? 1));
     sp *= this.slowT > 0 ? 1 - this.slowAmt : 1;
     const step = Math.min(L, sp * dt);
     const ox = this.x;
@@ -1410,7 +1414,7 @@ export class Soldier implements Target {
     this.x += dx * step;
     this.z += dz * step;
     // Unless they're following the hero out, the garrison stays behind a standing wall (one their post is behind).
-    if (!this.ranged && !Sally.active) St.keepInside(this, this.r, ox, oz, this.post);
+    if (!this.ranged && !Sally.active && !this.band) St.keepInside(this, this.r, ox, oz, this.post);
     St.pushOut(this, this.r);
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 10));
     this.moving = true;
@@ -1500,7 +1504,7 @@ export class Soldier implements Target {
       this.place(dt);
       return;
     }
-    const out = Sally.active;
+    const out = Sally.active || this.band;
     // Too far behind the hero: drop everything and catch up.
     const lagging = out && Math.hypot(this.x - hero.x, this.z - hero.z) > 13;
     if (t && !lagging) {
@@ -1522,6 +1526,8 @@ export class Soldier implements Target {
       const sz = hero.z + Math.sin(a) * rr;
       if (Math.hypot(sx - this.x, sz - this.z) > 0.5) this.moveToward(sx, sz, dt, true);
       else this.facing = angleLerp(this.facing, hero.facing, Math.min(1, dt * 5));
+      // The warband gets its breath back inside the walls.
+      if (this.band && L.depth(this.x, this.z) > 0) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
     } else {
       const home = L.depth(this.x, this.z);
       if (Math.hypot(this.post.x - this.x, this.post.z - this.z) > 0.3) this.moveToward(this.post.x, this.post.z, dt, home < 0);
@@ -1549,8 +1555,22 @@ export class Soldier implements Target {
 
 export type WorkerKind = 'lumber' | 'miner';
 
+/** A place away from the village where a worker gathers and sells (the March North's forward halls and freed villages). */
+export interface WorkSite {
+  /** Where it waits when there's nothing to do. */
+  x: number;
+  z: number;
+  /** How far from there it goes for resources (only the far lands' nodes). */
+  reach: number;
+  /** Where it takes what it gathers, and what happens there. */
+  drop(): { x: number; z: number };
+  sell(items: ResType[], from: THREE.Vector3): void;
+}
+
 export class Worker {
   kind: WorkerKind;
+  site: WorkSite | null;
+  removed = false;
   x: number;
   z: number;
   home: { x: number; z: number };
@@ -1567,9 +1587,10 @@ export class Worker {
   stackMeshes: THREE.Mesh[] = [];
   shown = -1;
 
-  constructor(kind: WorkerKind) {
+  constructor(kind: WorkerKind, site: WorkSite | null = null) {
     this.kind = kind;
-    this.home = kind === 'lumber' ? { x: -11, z: 19.4 } : { x: 11, z: 19.4 };
+    this.site = site;
+    this.home = site ? { x: site.x, z: site.z } : kind === 'lumber' ? { x: -11, z: 19.4 } : { x: 11, z: 19.4 };
     this.x = this.home.x + (Math.random() - 0.5);
     this.z = this.home.z;
     this.m = unitModel(kind, !G.autotest);
@@ -1609,7 +1630,7 @@ export class Worker {
     const types: ResType[] = this.kind === 'lumber' ? ['wood'] : ['crystal', 'gold', 'stone'];
     switch (this.state) {
       case 'seek': {
-        const n = World.findForWorker(types, this.x, this.z, this);
+        const n = World.findForWorker(types, this.x, this.z, this, this.site);
         if (n) {
           n.reservedBy = this;
           this.node = n;
@@ -1671,10 +1692,12 @@ export class Worker {
         break;
       }
       case 'deliver': {
-        const p = St.market.drop;
+        const p = this.site ? this.site.drop() : St.market.drop;
         const L = this.moveToward(p.x, p.z, dt);
         if (L < 1.0) {
-          St.deliver(this.stack, new THREE.Vector3(this.x, 1.6, this.z));
+          const from = new THREE.Vector3(this.x, 1.6, this.z);
+          if (this.site) this.site.sell(this.stack, from);
+          else St.deliver(this.stack, from);
           this.stack = [];
           this.state = 'seek';
         }
@@ -1684,6 +1707,7 @@ export class Worker {
     this.m.group.position.set(this.x, 0, this.z);
     this.m.group.rotation.y = this.facing;
     this.m.anim(dt, this.moving, Stat.workerSpeed(), this.swingT);
+    if (this.removed) return;
     if (this.shown !== this.stack.length) {
       this.shown = this.stack.length;
       for (const m of this.stackMeshes) this.stackGroup.remove(m);
@@ -1697,6 +1721,13 @@ export class Worker {
         this.stackMeshes.push(m);
       }
     }
+  }
+
+  /** Sent home for good (the March North's forward hall was lost). */
+  dispose(): void {
+    this.release();
+    this.removed = true;
+    scene.remove(this.m.group);
   }
 }
 
@@ -1806,8 +1837,10 @@ export const Units = {
     return e;
   },
 
-  addWorker(kind: WorkerKind): void {
-    workers.push(new Worker(kind));
+  addWorker(kind: WorkerKind, site: WorkSite | null = null): Worker {
+    const w = new Worker(kind, site);
+    workers.push(w);
+    return w;
   },
 
   spawnSoldier(ranged = false): void {
@@ -1822,14 +1855,33 @@ export const Units = {
 
   soldierCap(ranged: boolean): number {
     if (ranged) return St.range.level > 0 ? CFG.ranger.cap[St.range.level - 1] : 0;
-    return St.barracks.level > 0 ? CFG.soldier.cap[St.barracks.level - 1] : 0;
+    return St.barracks.level > 0 ? CFG.soldier.cap[St.barracks.level - 1] + (Hooks.soldierBonus?.() ?? 0) : 0;
   },
 
   fillSoldiers(): void {
     for (const ranged of [false, true]) {
       const list = ranged ? rangers : soldiers;
       const cap = Units.soldierCap(ranged);
-      while (list.filter((s) => s.alive).length < cap) Units.spawnSoldier(ranged);
+      while (list.filter((s) => s.alive && !s.band).length < cap) Units.spawnSoldier(ranged);
+    }
+  },
+
+  /** Soldiers of the garrison (or archers) alive, not counting the warband. */
+  garrison(ranged: boolean): number {
+    let n = 0;
+    for (const s of ranged ? rangers : soldiers) if (s.alive && !s.band) n++;
+    return n;
+  },
+
+  /** Bring the warband up to `want` (the March North's companies): the missing ones muster at the door. */
+  fillBand(want: number): void {
+    let have = 0;
+    for (const s of soldiers) if (s.alive && s.band) have++;
+    for (; have < want; have++) {
+      const s = new Soldier(POSTS[0], false);
+      s.band = true;
+      soldiers.push(s);
+      if (!G.autotest) burst(s.x, 1, s.z, 0xd8a03a, 10, { speed: 3, up: 4 });
     }
   },
 
@@ -1845,7 +1897,7 @@ export const Units = {
     for (const [list, posts] of [[soldiers, POSTS], [rangers, RANGER_POSTS]] as const) {
       let i = 0;
       for (const s of list) {
-        if (!s.alive) continue;
+        if (!s.alive || s.band) continue;
         // An archer up on the old wall climbs down first.
         if (s.y > 0) {
           s.x = s.post.foot.x;
@@ -1872,10 +1924,13 @@ export const Units = {
     updateList(enemies, dt);
     separate();
     updateSally(dt);
+    // The warband takes the places nearest the hero; the garrison rings round it when it comes out too.
     let slot = 0;
-    for (const s of soldiers) if (s.alive) s.slot = slot++;
+    for (const s of soldiers) if (s.alive && s.band) s.slot = slot++;
+    for (const s of soldiers) if (s.alive && !s.band) s.slot = slot++;
     updateList(soldiers, dt);
     updateList(rangers, dt);
     for (const w of workers) w.update(dt);
+    for (let i = workers.length - 1; i >= 0; i--) if (workers[i].removed) workers.splice(i, 1);
   },
 };
