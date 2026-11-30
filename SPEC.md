@@ -69,7 +69,10 @@ no accounts.** Progress is stored only in the player's browser.
   sum catches the loudest peaks. The keep's
   heartbeat sounds when it is low. No sound is scheduled until a user gesture
   has started the audio context. Music and Effects volume sliders (0–100%,
-  starting at 80%, saved on the device) are in the pause menu and in the sound
+  starting at 80%, the designed mix, and saved on the device) turn their sound
+  down whole, reverb included, after its compressor, so the mix keeps its shape;
+  they follow loudness as heard (halfway is about half as loud as full). They
+  are in the pause menu and in the sound
   menu that the speaker button opens, beside a Mute toggle. The game keeps
   running while that menu is open; a tap elsewhere, Esc or pausing closes it.
   M mutes everything, and moving a slider while muted turns the sound back on.

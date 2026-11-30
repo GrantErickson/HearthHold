@@ -1690,7 +1690,7 @@ export async function renderScore(
 ): Promise<AudioBuffer> {
   const ctx = new OfflineAudioContext(2, Math.ceil(secs * sr), sr);
   const desk = makeDesk(ctx);
-  const sc = new Score(ctx, desk.music, desk.verb);
+  const sc = new Score(ctx, desk.music, desk.musicVerb);
   sc.solo = solo;
   sc.cuePiece(piece);
   let st: MusicState = { ...IDLE };
