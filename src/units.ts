@@ -14,7 +14,7 @@ import { Proj } from './projectiles';
 import { Stat, gainXp } from './progress';
 import { emit } from './events';
 import { aimPoint, angleLerp, clamp, surfDist } from './util';
-import { CampFx, campNear, type Camp } from './camps';
+import { CampFx, campNear, type Breakable } from './camps';
 import { Diff } from './difficulty';
 import { L, wallPoint, outFacing, type PostDef } from './layout';
 import { Nav, type Goal } from './nav';
@@ -872,7 +872,8 @@ export class Enemy implements Target {
     const passWalls = this.flying || !!d.ethereal;
     if (!passWalls && !this.guard) {
       const [ax, az] = aimPoint(this.x, this.z, tgt);
-      const seg = St.wallBetween(this.x, this.z, ax, az);
+      // An outwork (the March's outpost) on the way isn't battered: they walk round it.
+      const seg = St.wallBetween(this.x, this.z, ax, az, true);
       if (seg) {
         // A standing wall on the straight way to the target: walk at it and batter it where they
         // meet it (archers shoot it from bow range), unless an opening is right there.
@@ -1209,9 +1210,9 @@ function makePost(p: PostDef, inward: number): Post {
     walk: wallPoint(w, p.along, 0.3), foot: wallPoint(w, p.along, 1.25), fall: wallPoint(w, p.along, 1.6),
   };
 }
-const POSTS = L.soldierPosts.map((p) => makePost(p, 1.05));
+let POSTS = L.soldierPosts.map((p) => makePost(p, 1.05));
 /** Archers' places along the wall walk (or behind a palisade, which has none). */
-const RANGER_POSTS = L.rangerPosts.map((p) => makePost(p, 2.4));
+let RANGER_POSTS = L.rangerPosts.map((p) => makePost(p, 2.4));
 
 /** How high a unit is lifted while it's crossing a standing wall (it hops over). */
 function hopY(x: number, z: number, r: number): number {
@@ -1271,7 +1272,7 @@ export class Soldier implements Target {
   post: Post;
   /** Place in the escort ring while following the hero. */
   slot = 0;
-  target: Enemy | Camp | null = null;
+  target: Enemy | Breakable | null = null;
   atkT = 0;
   retargetT = 0;
   swingT = 1;
@@ -1344,8 +1345,8 @@ export class Soldier implements Target {
     return { x: p.x, z: p.z, y: 0 };
   }
 
-  private findTarget(onWall: boolean): Enemy | Camp | null {
-    let best: Enemy | Camp | null = null;
+  private findTarget(onWall: boolean): Enemy | Breakable | null {
+    let best: Enemy | Breakable | null = null;
     let bd = Infinity;
     if (this.ranged) {
       // Archers pick off whoever is climbing the wall first.
@@ -1408,8 +1409,8 @@ export class Soldier implements Target {
     const oz = this.z;
     this.x += dx * step;
     this.z += dz * step;
-    // Unless they're following the hero out, the garrison stays behind a standing wall.
-    if (!this.ranged && !Sally.active) St.keepInside(this, this.r, ox, oz);
+    // Unless they're following the hero out, the garrison stays behind a standing wall (one their post is behind).
+    if (!this.ranged && !Sally.active) St.keepInside(this, this.r, ox, oz, this.post);
     St.pushOut(this, this.r);
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 10));
     this.moving = true;
@@ -1706,13 +1707,17 @@ export const soldiers: Soldier[] = [];
 export const rangers: Soldier[] = [];
 export const workers: Worker[] = [];
 
+/** Other friendly things out on the field that enemies fight (the March North's battering ram). */
+export const escorts: Target[] = [];
+
 const _defenders: Target[] = [];
-/** Hero, soldiers and rangers: everything enemies can fight. */
+/** Hero, soldiers, rangers and escorts: everything enemies can fight. */
 export function defenders(): Target[] {
   _defenders.length = 0;
   _defenders.push(hero);
   for (const s of soldiers) _defenders.push(s);
   for (const s of rangers) _defenders.push(s);
+  for (const e of escorts) if (e.alive) _defenders.push(e);
   return _defenders;
 }
 
@@ -1831,6 +1836,25 @@ export const Units = {
   refreshDefenders(): void {
     for (const s of soldiers) s.refreshStats();
     for (const s of rangers) s.refreshStats();
+  },
+
+  /** The front moved (layout.ts): give the garrison the new line's posts. They walk there. */
+  repost(): void {
+    POSTS = L.soldierPosts.map((p) => makePost(p, 1.05));
+    RANGER_POSTS = L.rangerPosts.map((p) => makePost(p, 2.4));
+    for (const [list, posts] of [[soldiers, POSTS], [rangers, RANGER_POSTS]] as const) {
+      let i = 0;
+      for (const s of list) {
+        if (!s.alive) continue;
+        // An archer up on the old wall climbs down first.
+        if (s.y > 0) {
+          s.x = s.post.foot.x;
+          s.z = s.post.foot.z;
+          s.y = 0;
+        }
+        s.post = posts[i++ % posts.length];
+      }
+    }
   },
 
   boss(): Enemy | null {

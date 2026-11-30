@@ -1550,3 +1550,34 @@ button.pill {
 #bossCard.warded {
   box-shadow: 0 0 0 2px #b98aff, 0 0 18px rgba(185, 138, 255, 0.75);
 }
+
+/* The March North on the main menu */
+.march {
+  margin-top: 14px;
+  padding: 10px 12px 12px;
+  border: 2px solid rgba(159, 211, 240, 0.45);
+  border-radius: 14px;
+  background: rgba(20, 40, 70, 0.35);
+  text-align: left;
+}
+.march-title {
+  font-size: 19px;
+  color: var(--sky);
+}
+.march-new {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #3a2a08;
+  font-size: 13px;
+  vertical-align: 2px;
+}
+.march-tag {
+  margin: 6px 0 10px;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--ink-dim);
+}

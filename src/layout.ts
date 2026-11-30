@@ -7,9 +7,12 @@
  *
  * Classic is the one line of six segments. For testing, `?walls=outer` adds a second line
  * out on the field (defence in depth), `?walls=ring` a pen of walls running both ways, and
- * `?paths=field` has enemies follow flow fields.
+ * `?paths=field` has enemies follow flow fields. The March North (src/march/layout.ts) has two
+ * lines and an outpost, and moves its front when the Warlord's fortress falls.
  */
 import { CFG } from './config';
+import { isMarch } from './mode';
+import { marchLayout } from './march/layout';
 
 /** A place a wall can stand. */
 export interface WallSlot {
@@ -22,6 +25,12 @@ export interface WallSlot {
   half: number;
   /** +1: home is toward +z (a wall along x) or +x (a wall along z); -1: the other way. */
   inside: 1 | -1;
+  /**
+   * Stands on its own out on the field (the March's outpost): enemies on their way past walk
+   * round it instead of battering through. Rams and sappers still go for it, and anyone who
+   * comes close fights what's there.
+   */
+  outwork?: boolean;
 }
 
 /** A garrison post by a wall: `along` it from the wall's centre. */
@@ -42,6 +51,8 @@ export interface Layout {
   rangerPosts: PostDef[];
   /** Where the autotest bot waits when nothing needs it. */
   park: { x: number; z: number };
+  /** How far north the hero may go. */
+  minZ: number;
   /**
    * With no wall in the way, enemies follow flow fields round the buildings (nav.ts). Off,
    * they walk straight at their target and slide round what they bump into: Classic's village
@@ -87,6 +98,7 @@ function classic(): Layout {
     soldierPosts: [-3, 3, -9, 9, -15, 15, -21, 21, -27, 27, -6, 6].map(post),
     rangerPosts: [-3, 3, -8, 8, -14, 14].map(post),
     park: { x: 0, z: W + 1.4 },
+    minZ: M.minZ,
     fieldPaths: false,
   };
 }
@@ -115,10 +127,10 @@ function ring(): Layout {
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const shape = params.get('walls');
 
-/** The defences of the game being played. */
-export const L: Layout = shape === 'outer' ? outer() : shape === 'ring' ? ring() : classic();
+/** The defences of the game being played (the March North's change as its front moves). */
+export const L: Layout = isMarch ? marchLayout() : shape === 'outer' ? outer() : shape === 'ring' ? ring() : classic();
 // Testing: Classic with enemies finding their way by flow fields.
 if (params.get('paths') === 'field') L.fieldPaths = true;
 
-/** Slots past the Classic six (a test layout's extra walls). */
-export const EXTRA_WALLS_FROM = M.segCount;
+/** Slots past the Classic six (a test layout's extra walls; the March defines its own pads for them). */
+export const EXTRA_WALLS_FROM = isMarch ? L.walls.length : M.segCount;

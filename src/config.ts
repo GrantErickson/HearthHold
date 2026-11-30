@@ -247,6 +247,11 @@ const CHAMPIONS: Record<number, EnemyType[]> = {
   65: ['giant'], 75: ['frostmage', 'giant'], 85: ['knight', 'knight'], 95: ['knight', 'drake', 'giant'],
 };
 
+/** A game mode's own boss for a wave (the March North's Warlord waits in his fortress instead of leading wave 20). */
+export function setBoss(w: number, type: EnemyType): void {
+  BOSSES[w] = type;
+}
+
 export const isBossWave = (w: number): boolean => w % 5 === 0 && w >= 10;
 export const bossName = (w: number): string => {
   if (w % 10 === 0) return CFG.enemies[bossOf(w)].name;

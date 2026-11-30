@@ -7,6 +7,7 @@ import { Waves } from './waves';
 import { on } from './events';
 import { pendingChoices } from './progress';
 import { nearestChest } from './happenings';
+import { Hooks } from './hooks';
 
 export interface Objective {
   text: string;
@@ -78,7 +79,7 @@ export function updateTutorial(): Objective {
       const s = nearestPad(['wall2', 'wall3']);
       if (s && G.coins < costOf(s) - s.paid && !hero.stack.length)
         return { text: `Build a wall (${costOf(s)} coins) — sell more wood first`, target: padTarget(s) };
-      return { text: 'Stand on a wall pad to build a Palisade', target: padTarget(s) };
+      return { text: 'Stop on a wall pad to build a Palisade', target: padTarget(s) };
     }
     case 4:
       return { text: 'Build an Archer Tower behind your wall', target: padTarget(nearestPad(['tower2', 'tower3'])) };
@@ -91,6 +92,8 @@ export function updateTutorial(): Objective {
   }
   const picks = pendingChoices();
   if (picks > 0) return { text: G.pendingRelics > 0 ? 'A relic awaits! Press L or tap ⭐ to claim it' : `Level up! Press L or tap ⭐ to choose a perk${picks > 1 ? ` (${picks})` : ''}`, target: null };
+  const goal = Hooks.objective?.();
+  if (goal) return goal;
   if (hero.stack.length >= capacity()) return { text: 'Backpack full — sell at the market', target: market.drop };
   if (market.pile >= 30) return { text: `${market.pile} coins waiting at the market`, target: market.coin };
   const chest = nearestChest();

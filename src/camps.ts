@@ -1,10 +1,11 @@
 import { scene } from './engine';
 import { CFG, CAMP, CAMPS, campPlan, hpScale, waveClearBonus, type CampKind } from './config';
-import { G, actOf, type DamageKind, type EnemyType } from './state';
+import { G, actOf, type DamageKind, type EnemyType, type Target } from './state';
 import { campModel, hitPulse, updateLook, type CampModel } from './models';
 import { Units, Soldier, type Enemy } from './units';
 import { hero } from './hero';
-import { addCollider, removeCollider } from './structures';
+import { addCollider, removeCollider, colliders, S } from './structures';
+import { L } from './layout';
 import { nodes } from './world';
 import { Bar, boom, burst, dropCoins, dust, fire, poof, ring, scorch, shakeAt, spark, text, puff, hitStop, kick } from './fx';
 import { Sfx } from './audio';
@@ -304,6 +305,13 @@ export class Camp {
 
 export const camps: Camp[] = [];
 
+/**
+ * Other enemy works only the hero and his foot soldiers can tear down, like a camp (the March
+ * North's fortress towers). Anything with a body to hit and a `damage` that sorts out who hit it.
+ */
+export type Breakable = Target;
+export const breakables: Breakable[] = [];
+
 /** What the standing camps do to every enemy on the field. */
 export const CampFx = { speed: 1, dmg: 1, regen: 0 };
 
@@ -320,16 +328,19 @@ function refreshFx(): void {
   }
 }
 
-/** A clear spot on the far field, away from other camps. */
+/** A clear spot on the far field (16 to 30 out from the front), away from other camps. */
 function campSpot(): { x: number; z: number } {
-  let best = { x: 0, z: -42 };
+  let best = { x: 0, z: L.frontZ - 22 };
   let bs = -Infinity;
   for (let i = 0; i < 50; i++) {
     const x = (Math.random() * 2 - 1) * 22;
-    const z = -50 + Math.random() * 14;
+    const z = L.frontZ - 30 + Math.random() * 14;
     let s = Math.random() * 4;
     for (const c of camps) if (c.alive) s -= Math.max(0, 15 - Math.hypot(c.x - x, c.z - z)) * 4;
     for (const n of nodes) if (n.state !== 'hidden' && Math.hypot(n.x - x, n.z - z) < 4) s -= 30;
+    // Not on top of anything built out there (the March's outpost).
+    for (const c of colliders) if (Math.abs(c.x - x) < c.hw + 3.5 && Math.abs(c.z - z) < c.hd + 3.5) s -= 30;
+    for (const w of S.walls) if (w?.alive && Math.abs(w.x - x) < w.hw + 3.5 && Math.abs(w.z - z) < w.hd + 3.5) s -= 30;
     if (s > bs) {
       bs = s;
       best = { x, z };
@@ -390,16 +401,18 @@ export function updateCamps(dt: number): void {
   refreshFx();
 }
 
-/** The nearest standing camp within reach of a circle (for the hero and soldiers). */
-export function campNear(x: number, z: number, reach: number): Camp | null {
-  let best: Camp | null = null;
+/** The nearest standing camp (or other enemy work) within reach of a circle (for the hero and soldiers). */
+export function campNear(x: number, z: number, reach: number): Breakable | null {
+  let best: Breakable | null = null;
   let bd = reach;
-  for (const c of camps) {
-    if (!c.alive) continue;
-    const d = Math.hypot(c.x - x, c.z - z) - c.r;
-    if (d < bd) {
-      bd = d;
-      best = c;
+  for (const list of [camps, breakables]) {
+    for (const c of list) {
+      if (!c.alive) continue;
+      const d = Math.hypot(c.x - x, c.z - z) - c.r;
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
     }
   }
   return best;

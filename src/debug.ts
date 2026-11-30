@@ -19,6 +19,8 @@ import { tunnels } from './threats';
 import { camps } from './camps';
 import type { Enemy } from './units';
 import { Diff, waveLog } from './difficulty';
+import { Hooks } from './hooks';
+import { MODE } from './mode';
 
 /**
  * Developer tools.
@@ -144,7 +146,7 @@ function spendNow(): void {
     let best: Slot | null = null;
     let bestScore = Infinity;
     for (const s of slots) {
-      if (!s.visible || s.temp) continue;
+      if (!s.visible || s.temp || !botBuys(s)) continue;
       const rem = costOf(s) - s.paid;
       if (rem > G.coins) continue;
       const score = rem * weight(s);
@@ -214,9 +216,15 @@ function stepFor(step: StepFn, seconds: number, each?: () => void): void {
   }
 }
 
+/** Pads the bot leaves alone: it keeps the March's old wall as an inner line (?tear: it tears it down). */
+const tearWalls = new URLSearchParams(location.search).has('tear');
+const botBuys = (s: Slot): boolean => tearWalls || !s.id.startsWith('tear');
+
 /** How eager the bot is to buy a slot (lower = sooner). */
 function weight(s: Slot): number {
   if (s.destroyed) return 0.2;
+  // The March's battering ram and the Warlord's banner come first.
+  if (s.id === 'ram' || s.id === 'claim') return 0.3;
   if (s.temp) return 3;
   if (s.id === 'keep') return 0.3;
   if (s.id.startsWith('wall')) return 0.5;
@@ -234,7 +242,7 @@ function shop(step: StepFn): string[] {
   for (let guard = 0; guard < 120; guard++) {
     if (G.phase !== 'build') break;
     const ok = slots
-      .filter((s) => s.visible && s.cooldown <= 0 && costOf(s) - s.paid <= G.coins)
+      .filter((s) => s.visible && s.cooldown <= 0 && costOf(s) - s.paid <= G.coins && botBuys(s))
       .sort((a, b) => (costOf(a) - a.paid) * weight(a) - (costOf(b) - b.paid) * weight(b));
     const s: Slot | undefined = ok[0];
     if (!s) break;
@@ -326,6 +334,7 @@ function snapshotRow(w: number, waveSecs: number, bought: string[]): Record<stri
     minWall: Math.round(waveLog.minWall * 100),
     easy: G.easyStreak,
     camps: camps.filter((c) => c.alive).map((c) => c.kind[0]).join('') || undefined,
+    march: Hooks.botNote?.(),
     razed: G.stats.camps || undefined,
     keep: `${Math.round(St.S.keep.hp)}/${St.S.keep.maxHp}`,
     keepLv: G.keepLevel,
@@ -380,6 +389,9 @@ function botGoal(t: number): { x: number; z: number } | null {
   // Nothing urgent at home: lead the garrison out against the nearest enemy camp.
   const camp = nearestCamp();
   if (camp) return { x: camp.x, z: camp.z };
+  // The game mode's own business (the March's siege).
+  const mg = Hooks.botGoal?.();
+  if (mg) return mg;
   // Like a player, go out after stragglers once the main push is over.
   const left = enemies.filter((e) => e.hostile);
   const far = t > 45 && left.length <= 4 && left.length > 0 ? left.find((e) => L.depth(e.x, e.z) < -3 && e.flyH < 4) : undefined;
@@ -408,6 +420,21 @@ function raid(step: StepFn): void {
     const c = nearestCamp();
     if (!c) break;
     if (hero.alive) botWalk(c.x, c.z, 1.4);
+    step(DT);
+    t += DT;
+  }
+}
+
+/** Between waves: the game mode's business (the March's siege), hero walking and fighting as in a wave. */
+function siege(step: StepFn): void {
+  let t = 0;
+  while (G.phase === 'build' && G.buildTimer > 7 && t < 60) {
+    const g = Hooks.botGoal?.();
+    if (!g) break;
+    if (hero.alive) {
+      botWalk(g.x, g.z, g.near);
+      if (enemies.some((e) => e.alive && Math.hypot(e.x - hero.x, e.z - hero.z) < 5)) for (const a of ABILITIES) if (!blocked(a)) cast(a);
+    }
     step(DT);
     t += DT;
   }
@@ -443,7 +470,7 @@ function fight(step: StepFn): number {
     if (hero.alive) {
       // ?passive: the old habit of parking behind the wall and letting the defenses work.
       const goal = passive ? null : botGoal(t);
-      if (goal) botWalk(goal.x, goal.z, 1.4);
+      if (goal) botWalk(goal.x, goal.z, 'near' in goal ? (goal as { near: number }).near : 1.4);
       else botWalk(L.park.x, L.park.z, 0.3);
       for (const a of ABILITIES) if (!blocked(a)) cast(a);
     }
@@ -504,6 +531,7 @@ export function runAutotest(step: StepFn): void {
             break;
           }
           if (!passive && camps.some((c) => c.alive) && G.buildTimer > 24) raid(step);
+          if (!passive && G.buildTimer > 14 && Hooks.botGoal?.()) siege(step);
           gatherTrip(step);
           bought = bought.concat(shop(step));
         }
@@ -530,6 +558,7 @@ export function runAutotest(step: StepFn): void {
     errors.push(e instanceof Error ? `${e.message}\n${e.stack}` : String(e));
   }
   const report = {
+    game: MODE,
     mode: (honest ? 'honest' : 'generous') + (passive ? ' passive' : ''),
     difficulty: `${Diff.level} ${Diff.def.name}`,
     result: G.phase,

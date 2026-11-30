@@ -184,6 +184,10 @@ export function steerWalls(x: number, z: number, dx: number, dz: number, r: numb
   const ax = x + dx * 1.6;
   const az = z + dz * 1.6;
   const t = targetId ? S.walls.find((w) => w?.id === targetId) : null;
+  // Where two walls meet in a corner the look ahead can reach both: go round the nearer, or the
+  // unit is turned from one into the other and back for ever.
+  let best: Run | null = null;
+  let bd = Infinity;
   for (const w of wallRuns()) {
     if (t && Math.abs(t.x - w.x) <= w.hw && Math.abs(t.z - w.z) <= w.hd) continue;
     if (Math.abs(ax - w.x) >= w.hw + r || Math.abs(az - w.z) >= w.hd + r) continue;
@@ -192,9 +196,12 @@ export function steerWalls(x: number, z: number, dx: number, dz: number, r: numb
     const pz = Math.max(w.z - w.hd, Math.min(w.z + w.hd, z)) - z;
     const pl = Math.hypot(px, pz);
     if (pl > 1e-6 && (dx * px + dz * pz) / pl < 0.5) continue;
-    return bend(x, z, dx, dz, w);
+    if (pl < bd) {
+      bd = pl;
+      best = w;
+    }
   }
-  return [dx, dz];
+  return best ? bend(x, z, dx, dz, best) : [dx, dz];
 }
 
 // ───────────────────────────── Structures ─────────────────────────────
@@ -337,12 +344,17 @@ const M = CFG.map;
 /** Whether a wall runs along x (else along z). */
 export const runsAlongX = (w: Structure): boolean => w.hw >= w.hd;
 
-/** The first standing wall the line from (x1, z1) to (x2, z2) crosses (through its middle), if any. */
-export function wallBetween(x1: number, z1: number, x2: number, z2: number): Structure | null {
+/**
+ * The first standing wall the line from (x1, z1) to (x2, z2) crosses (through its middle), if any.
+ * `pastOutworks`: ignore walls standing on their own out on the field (layout.ts), which a unit
+ * on its way walks round.
+ */
+export function wallBetween(x1: number, z1: number, x2: number, z2: number, pastOutworks = false): Structure | null {
   let best: Structure | null = null;
   let bt = Infinity;
   for (const w of S.walls) {
     if (!w || !w.alive) continue;
+    if (pastOutworks && w.wall?.outwork) continue;
     const ax = runsAlongX(w);
     // Across the wall: p; along it: q.
     const p1 = ax ? z1 : x1;
@@ -528,16 +540,32 @@ export function pushOutWalls(e: { x: number; z: number }, r: number): void {
 
 /**
  * The garrison stays on the home side of a standing wall: a unit that was there (at px, pz)
- * is held to it. One that is outside may cross on the way home (it hops over).
+ * is held to it. One that is outside may cross on the way home (it hops over). Given its post,
+ * only walls the post is behind hold it: an inner wall doesn't keep it from a post further out.
  */
-export function keepInside(e: { x: number; z: number }, r: number, px: number, pz: number): void {
+export function keepInside(e: { x: number; z: number }, r: number, px: number, pz: number, post?: { x: number; z: number }): void {
   for (const w of wallRuns()) {
     if (!overlaps(e.x, e.z, r, w, 0)) continue;
     const side = w.alongX ? pz - w.z : px - w.x;
     if (side * w.inside <= 0) continue;
+    if (post && (w.alongX ? post.z - w.z : post.x - w.x) * w.inside <= 0) continue;
     if (w.alongX) e.z = w.z + w.inside * (w.hd + r);
     else e.x = w.x + w.inside * (w.hw + r);
   }
+}
+
+/** Take a standing wall down for good (the March North's inner walls): no rubble, and its slot empty. */
+export function removeWall(i: number): void {
+  const w = S.walls[i];
+  if (!w) return;
+  if (w.mesh) scene.remove(w.mesh);
+  w.mesh = null;
+  w.alive = false;
+  w.hp = 0;
+  w.bar.hide();
+  if (w.slot) w.slot.struct = null;
+  S.walls[i] = null;
+  wallsChanged();
 }
 
 /** The turn a wall's model needs (they're drawn running along x). */

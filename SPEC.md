@@ -20,6 +20,7 @@ no accounts.** Progress is stored only in the player's browser.
 | Visuals | Low-poly 3D (Three.js), tilted camera following the hero (a little closer on touch screens); day for building, dusk/night for fighting. The hero stands out from the garrison: a little bigger, a gold-crowned helm with a red crest, gold shoulders, a long red cape and a gold ring on the ground |
 | Devices | Desktop (keyboard) and phone (touch joystick + on-screen ability buttons) |
 | Length | 100 waves in 5 acts (≈5× the original 20). Boss every 10 waves, champions every 5. Endless mode afterwards |
+| Games | Classic (all of the above) and, in development, **the March North**: one map that grows north as you take the enemy's fortresses (§14) |
 | Losing | Keep destroyed = game over; retry from the start of that wave (auto-save) |
 | Difficulty | Five levels, Storybook to Nightmare (Knight is the standard game); a device setting, changeable any time; the game offers harder or easier when it sees fit (§12) |
 | Progression | Hero XP + perk picks, abilities, boss relics, equipment, research, keep levels, repeatable Glory |
@@ -49,7 +50,10 @@ no accounts.** Progress is stored only in the player's browser.
   within 3.5 (brutes, rams and bosses never do). Wall scalers and thieves climb
   over, across walls running either way. Rams and sappers go for the wall
   straight in front, trebuchets for the stretch on the way to the keep. Anyone
-  heading past the end of a standing wall steers round it. With no wall in
+  heading past the end of a standing wall steers round it (round the nearer one
+  where two walls meet in a corner). A wall standing on its own out on the field
+  can be an *outwork* (the March's outpost, §14): enemies on their way walk round
+  it instead of battering it, though rams and sappers still go for it. With no wall in
   between, Classic enemies walk straight at their target and slide round what
   they bump into: its village was balanced that way. A layout can have them
   follow flow fields instead (`?paths=field` tries it in Classic): second-order
@@ -145,7 +149,8 @@ no accounts.** Progress is stored only in the player's browser.
 |---|---|---|
 | Move | WASD / arrows (mouse drag works too) | Touch and drag (floating joystick) |
 | Chop / mine / attack | Automatic | same |
-| Sell / collect / buy | Stand on the pad | same |
+| Sell / collect | Walk onto the pad | same |
+| Buy | Stop on the pad (walking across it spends nothing) | same |
 | Abilities | Q Whirlwind · E War Cry · R Meteor · F Bastion | Ability buttons |
 | Choose perk / relic | L (1/2/3 to pick) or click the level badge | Tap the level badge |
 | Game speed | `[` / `]` (also `-` / `=`) or the speed button | Speed button |
@@ -158,7 +163,9 @@ no accounts.** Progress is stored only in the player's browser.
 1. **Gather** wood, stone, gold ore and crystal (auto-harvest when close).
 2. **Sell** at the market's SELL pad; the market turns items into coins.
 3. **Collect** coins from the COINS pad.
-4. **Build** by standing on pads; partial payments are kept.
+4. **Build** by stopping on pads: coins start to flow once the hero has stood still
+   for 0.3 s, so walking across one on the way somewhere spends nothing. Partial
+   payments are kept.
 5. **Defend** at dusk. Clearing a wave pays a bonus, repairs everything,
    grants XP and starts the next day.
 6. **Grow the hero**: pick perks on level-up, claim relics after boss waves,
@@ -436,7 +443,8 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
   (z −33, pads from wave 2), to test defence in depth; `?walls=ring` adds a pen
   of three walls on the north-east field whose sides run along z (walls both
   ways round: battered, climbed and rebuilt); `?paths=field` has enemies follow
-  flow fields (§2). All three work with the autotest, which won with each. Out there the outer line is beyond tower range, so archers and shamans
+  flow fields (§2). All three work with the autotest, which won with each.
+  `?march` (or `&march` with the autotest) plays the March North (§14). Out there the outer line is beyond tower range, so archers and shamans
   can besiege a strong, repaired wall forever (the generous bot stalled once at
   wave 32): a wall needs defenders within reach. The autotest report also
   counts the flow fields built (`nav`).
@@ -456,3 +464,78 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
   which is why Nightmare leans on the economy instead of enemy stats. The
   cruising streak first reaches five around wave 7 on Storybook, 7–12 on
   Squire and 16–45 on Knight (for a bot that goes on to win).
+
+## 14. The March North (second game, in development)
+
+A second game alongside Classic, on one map that grows north: hold the valley,
+then take the fight to the enemy and push the front forward. If it plays better
+it may replace Classic, so its code lives in `src/march/` and plugs into the
+shared game through `src/hooks.ts` (Classic leaves the hooks empty);
+`src/mode.ts` says which game is being played.
+
+- **Open to everyone** from the main menu (*Begin the March* / *Continue the
+  March*), with its own checkpoint (`hearthold-march-v1`); the Classic save is
+  never touched. The world is laid out for one game at boot, so switching
+  reloads the page (`?march` in the address does the same).
+- **No orders.** Everything is done by walking: pads, the soldiers who follow the
+  hero out, a ram that rolls only while the hero walks beside it, a banner
+  claimed by standing on it.
+- **The ground** (`src/march/layout.ts`): Classic's valley and first field, the
+  Warlord's fortress at the field's north edge (z −64 to −80), then the raider
+  lands out to z −130. The hero is kept to the first field until the fortress
+  goes up, and to the courtyard until it falls.
+- **Era I (waves 1–10)** is Classic's opening, except that enemies find their
+  way round buildings by flow fields from the start (§2). A banner after the
+  Act I banner says what this game is.
+- **The Warlord's fortress** goes up at the north edge of the field when wave 10
+  is cleared: palisade walls round a courtyard (x ±13), a stockade out to both
+  edges of the map, a barred gate with a watchtower either side, his war hall,
+  tents and fires, and five guards in front of the gate (topped up every wave).
+  Waves still form up in front of it. The watchtowers shoot anyone in range
+  (11); the hero and his foot soldiers can burn them down for coins. Only a
+  **battering ram** breaks the gate: a pad behind the middle of the wall (300
+  coins) wheels one out in front of it. It rolls north only while the hero is
+  within 7.5 of it, batters the gate when it gets there (with or without him),
+  and enemies and the towers go for it like any of his. Wrecked, another can be
+  built a few seconds later. Walk up to the gate without one and a hint says so.
+- **The Warlord** comes out with three bodyguards when the gate breaks, at 45%
+  of his wave-20 health and damage, and fights in and just outside the
+  courtyard. He leaves a relic. Wave 20 brings a chieftain instead of him.
+- **Claim** the fortress by standing on his banner for 2.5 seconds. His war
+  chest pays six wave-clear bonuses, enough for the start of the new line.
+- **The front moves north.** The fortress comes down (its hall stays, flying
+  your banner, and the hero now comes back to life there), the map opens to
+  z −130 and waves form up at −126. The garrison walks to the new line's posts.
+  New pads: a second wall line at z −90 with the first line's whole set behind
+  and before it (four archer towers, ballista, frost, mage, fire and holy
+  towers, two cannons by the hall, three spike pits and two tar pits); a
+  **trading post** in the hall that turns what the hero carries straight into
+  coins; and a **gold outpost** 10 out from the new line, two walls across its
+  north side and one down its west round a gold vein (only the hero mines out
+  there), with a watchtower in the middle. The old line's towers and traps that
+  were never built stop being offered: they would guard nothing.
+- **Outworks.** The outpost's walls stand on their own, so enemies on their way
+  past walk round them (open to the south, with a lane at the map's east edge
+  wide enough for brutes) instead of battering through; rams and sappers still
+  go for them, and anyone close fights what's there.
+- **The old wall is inside now.** Each standing stretch gets a *Tear down* pad on
+  its far side: hold for 1.4 seconds to take it down for 40% of what it cost.
+  Kept, it's a second line against breakthroughs. Pads done by standing rather
+  than paying (tear down, claim) show *HOLD* or the refund and fill as you stand.
+- **Saved** with the checkpoint: the fortress's stage, the gate's and each
+  watchtower's health, the Warlord's, a ram out on the field (where it is and its
+  health), the moved front, new walls and torn-down old ones.
+- **The autotest bot** plays it too (`?autotest&march`): it buys the ram, walks
+  beside it (clearing enemies near it and burning the watchtowers first), fights
+  the Warlord, claims the banner, builds the new line, and keeps the old wall
+  (`&tear` tears it down). Each report row adds how the March is going
+  (`march`: the fortress's stage, gate and ram health, the Warlord's).
+- **Balance at the time of writing** (Knight, honest bot, four runs to wave 30):
+  every run took the fortress two or three waves after it went up (wave 12 or
+  13), with four to six hero deaths in the siege; the keep was never touched;
+  18–28 buildings fell in the 17 waves after (the new line going up under fire,
+  then the odd outpost wall); income kept pace with Classic. Wave 30's Troll
+  King can drag on (the bot chases him to the map's edge). The generous bot
+  holds to wave 99 but loses at wave 100: once the Dread King breaks the new
+  line, the keep is 100 units back with little of the late defences near it.
+  The later zones are where that gets designed.

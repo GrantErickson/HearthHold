@@ -1,7 +1,7 @@
 import { CFG } from './config';
 import { G } from './state';
 import { hero, heroSpin, heroStrike, heroHitCamp, healHero } from './hero';
-import { camps, campNear } from './camps';
+import { camps, campNear, breakables } from './camps';
 import { enemies, soldiers, rangers } from './units';
 import { repairFrac, wallFx } from './structures';
 import { Proj } from './projectiles';
@@ -76,7 +76,7 @@ export function cast(a: AbilityId): boolean {
       for (const e of enemies) {
         if (e.alive && Math.hypot(e.x - hero.x, e.z - hero.z) < c.radius + e.r) heroStrike(e, c.mult);
       }
-      for (const k of camps) if (k.alive && Math.hypot(k.x - hero.x, k.z - hero.z) < c.radius + k.r) heroHitCamp(k, c.mult);
+      for (const list of [camps, breakables]) for (const k of list) if (k.alive && Math.hypot(k.x - hero.x, k.z - hero.z) < c.radius + k.r) heroHitCamp(k, c.mult);
       ring(hero.x, hero.z, 0xffffff, c.radius, 0.35, 0.5);
       for (let i = 0; i < 4; i++) slash(hero.x, 1.0, hero.z, (i / 4) * Math.PI * 2, 0xe8f4ff, c.radius * 0.9, 0.3, 1.6);
       dust(hero.x, hero.z, 1.6);

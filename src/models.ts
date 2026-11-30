@@ -2406,3 +2406,11 @@ export function makePointer(): THREE.Group {
   g.add(tri);
   return g;
 }
+
+// ───────────────────────────── For other modules ─────────────────────────────
+
+/** The part helpers, for models built elsewhere (the March North's fortress: src/march/models.ts). */
+export const Parts = { box, sbox, cyl, cone, sph, dod, ball, oct, prism, glow };
+export type { Part };
+/** Merge parts into one cached geometry (`ao` darkens what's near the ground). */
+export const cachedGeo = cached;

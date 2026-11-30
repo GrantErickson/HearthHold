@@ -7,7 +7,8 @@ import { Input } from './input';
 import { pushOutHero } from './structures';
 import { World } from './world';
 import { enemies, wallHop, type Enemy } from './units';
-import { campNear, type Camp } from './camps';
+import { campNear, type Breakable } from './camps';
+import { L } from './layout';
 import { Bar, burst, fly, text, slash, dust, spark, ring, puff, hitStop, shakeAt } from './fx';
 import { on } from './events';
 import { Sfx } from './audio';
@@ -242,7 +243,7 @@ export function heroStrike(e: Enemy, mult: number, showText = true): number {
 }
 
 /** Hero blow against an enemy camp (only the hero and his soldiers can tear one down). */
-export function heroHitCamp(c: Camp, mult: number, showText = true): void {
+export function heroHitCamp(c: Breakable, mult: number, showText = true): void {
   let dmg = Stat.heroDmg() * mult;
   const crit = Math.random() < Stat.crit();
   if (crit) dmg *= 2;
@@ -317,7 +318,7 @@ export function heroUpdate(dt: number): void {
   pushOutHero(hero, hero.r);
   // Clamp last, so no push can ever leave him outside the field.
   hero.x = clamp(hero.x, CFG.map.minX, CFG.map.maxX);
-  hero.z = clamp(hero.z, CFG.map.minZ, CFG.map.maxZ);
+  hero.z = clamp(hero.z, L.minZ, CFG.map.maxZ);
   if (hero.moving) targetFacing = Math.atan2(mv.x, mv.z);
 
   atkT -= dt;

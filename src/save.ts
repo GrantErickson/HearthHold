@@ -5,8 +5,12 @@ import { Units } from './units';
 import { emit } from './events';
 import { campsSave, campsRestore } from './camps';
 import type { CampKind } from './config';
+import { MODE, type Mode } from './mode';
+import { Hooks } from './hooks';
 
-const KEY = 'hearthold-save-v2';
+/** Each mode keeps its own checkpoint. */
+const KEYS: Record<Mode, string> = { classic: 'hearthold-save-v2', march: 'hearthold-march-v1' };
+const KEY = KEYS[MODE];
 
 export interface SaveData {
   v: 2;
@@ -33,6 +37,8 @@ export interface SaveData {
   losses?: number;
   retries?: number;
   easy?: number;
+  /** The game mode's own part (the March North's fortress and front). */
+  mode?: unknown;
 }
 
 export const Save = {
@@ -61,6 +67,7 @@ export const Save = {
       losses: G.losses,
       retries: G.retries,
       easy: G.easyStreak,
+      mode: Hooks.save?.(),
     };
   },
 
@@ -89,9 +96,10 @@ export const Save = {
     }
   },
 
-  read(): SaveData | null {
+  /** The checkpoint of this mode, or of another one (for the main menu). */
+  read(mode: Mode = MODE): SaveData | null {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(KEYS[mode]);
       if (!raw) return null;
       const d = JSON.parse(raw) as SaveData;
       return d && d.v === 2 && Array.isArray(d.slots) ? d : null;
@@ -100,9 +108,9 @@ export const Save = {
     }
   },
 
-  clear(): void {
+  clear(mode: Mode = MODE): void {
     try {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(KEYS[mode]);
     } catch {
       /* ignore */
     }
@@ -130,6 +138,7 @@ export const Save = {
       s.paid = paid || 0;
       if (destroyed && s.struct) St.ruin(s.struct);
     }
+    Hooks.restore?.(d.mode, d);
     G.wavesCleared = d.wavesCleared;
     G.coins = d.coins;
     G.endless = d.endless;

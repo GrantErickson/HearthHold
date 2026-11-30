@@ -24,6 +24,7 @@ import { insiderSource, isInsider, lockInsider, tryInsiderCode, type InsiderSour
 import { Diff, EASY_STREAK, answerHarder, offerEasier } from './difficulty';
 import { Input } from './input';
 import { Power } from './power';
+import type { Mode } from './mode';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -32,8 +33,9 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
 };
 
 export interface UIHandlers {
-  play(): void;
-  cont(): void;
+  /** Start a new game of Classic or the March North (erasing that game's save). */
+  play(game: Mode): void;
+  cont(game: Mode): void;
   newGame(): void;
   resume(): void;
   pause(): void;
@@ -68,7 +70,8 @@ let lastCoins = 0;
 const bannerQueue: { title: string; sub: string; cls: string; dur: number }[] = [];
 let bannerT = 0;
 let toastT = 0;
-let confirmNew = false;
+/** Which game's "new" button has been tapped once (tap again to erase its save). */
+let confirmNew: Mode | null = null;
 let choosing = false;
 let screen: ScreenId | null = null;
 const abilityEls = new Map<AbilityId, { btn: HTMLButtonElement; cd: HTMLElement; lock: HTMLElement }>();
@@ -412,7 +415,7 @@ export const UI = {
     const ids = [
       'hud', 'coinPill', 'coinVal', 'carryPill', 'carryVal', 'hpPill', 'hpBar', 'lvlPill', 'lvlVal', 'xpBar', 'lvlNew', 'objective', 'objText', 'buffs',
       'waveCard', 'waveAct', 'waveTitle', 'waveSub', 'waveMod', 'waveBar', 'callBtn', 'keepCard', 'keepBar', 'bossCard', 'bossName', 'bossBar', 'bossShield',
-      'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnHow', 'how', 'btnResume',
+      'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnMarch', 'btnMarchContinue', 'btnHow', 'how', 'btnResume',
       'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
       'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver',
@@ -427,16 +430,20 @@ export const UI = {
         Sfx.play('click');
         fn();
       });
-    click('btnPlay', () => {
-      if (Save.read() && !confirmNew) {
-        confirmNew = true;
-        setText(els.btnPlay, 'Tap again to erase your save');
-        els.btnPlay.classList.add('warn');
+    const newGame = (game: Mode, btn: HTMLElement) => {
+      if (Save.read(game) && confirmNew !== game) {
+        UI.refreshMenu();
+        confirmNew = game;
+        setText(btn, 'Tap again to erase your save');
+        btn.classList.add('warn');
         return;
       }
-      h.play();
-    });
-    click('btnContinue', h.cont);
+      h.play(game);
+    };
+    click('btnPlay', () => newGame('classic', els.btnPlay));
+    click('btnMarch', () => newGame('march', els.btnMarch));
+    click('btnContinue', () => h.cont('classic'));
+    click('btnMarchContinue', () => h.cont('march'));
     click('btnHow', () => els.how.toggleAttribute('hidden'));
     click('btnResume', h.resume);
     click('btnRestart', h.retry);
@@ -539,10 +546,17 @@ export const UI = {
   },
 
   refreshMenu(): void {
-    const d = Save.read();
+    confirmNew = null;
+    const d = Save.read('classic');
     els.btnContinue.hidden = !d;
     if (d) setText(els.btnContinue, `Continue — Wave ${d.wavesCleared + 1} · Lv ${d.level}`);
     setText(els.btnPlay, d ? 'New game' : 'Play');
+    els.btnPlay.classList.remove('warn');
+    const m = Save.read('march');
+    els.btnMarchContinue.hidden = !m;
+    if (m) setText(els.btnMarchContinue, `Continue the March — Wave ${m.wavesCleared + 1} · Lv ${m.level}`);
+    setText(els.btnMarch, m ? 'New March' : 'Begin the March');
+    els.btnMarch.classList.remove('warn');
   },
 
   refreshSaver(): void {

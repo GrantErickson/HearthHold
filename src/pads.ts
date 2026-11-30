@@ -15,6 +15,7 @@ import { Sfx } from './audio';
 import { emit } from './events';
 import { easeOutBack } from './util';
 import { L, EXTRA_WALLS_FROM, wallPoint, wallSize } from './layout';
+import { Hooks } from './hooks';
 
 export interface Req {
   /** Waves cleared. */
@@ -30,6 +31,10 @@ export interface Stage {
   cost: number;
   req?: Req;
   desc?: string;
+  /** Free, and done by standing on the pad this many seconds (tearing a wall down, claiming a fortress). */
+  hold?: number;
+  /** Coins it gives back, shown on the pad instead of a price. */
+  refund?: () => number;
   buy: (s: Slot) => void;
 }
 
@@ -58,6 +63,8 @@ export interface Slot {
   rebuild?: (s: Slot) => void;
   /** Temporary pads (merchant) are not saved. */
   temp?: boolean;
+  /** Hidden while this says so, whatever else holds. */
+  hide?: () => boolean;
   /** Group label used by the build list. */
   group?: string;
   stage: number;
@@ -71,7 +78,7 @@ export interface Slot {
   ghostMesh: THREE.Mesh | null;
 }
 
-type SlotDef = Pick<Slot, 'id' | 'pad' | 'stages'> & Partial<Pick<Slot, 'needs' | 'ghost' | 'rebuild' | 'temp' | 'group'>>;
+type SlotDef = Pick<Slot, 'id' | 'pad' | 'stages'> & Partial<Pick<Slot, 'needs' | 'ghost' | 'rebuild' | 'temp' | 'group' | 'hide'>>;
 
 export const slots: Slot[] = [];
 const byId = new Map<string, Slot>();
@@ -119,13 +126,14 @@ function wallSlot(i: number, req0: Req): void {
   });
 }
 
-function towerSlot(id: string, x: number, cost: number, req0: Req): void {
-  const mk = (lv: number) => (s: Slot) => St.buildTower(s, x, BACK_Z, lv);
+/** An archer tower at (x, z), its pad 3.4 in front (toward the camera). */
+function towerSlot(id: string, x: number, cost: number, req0: Req, z = BACK_Z): void {
+  const mk = (lv: number) => (s: Slot) => St.buildTower(s, x, z, lv);
   def({
     id,
     group: 'Towers',
-    pad: { x, z: ROW_PAD_Z },
-    ghost: { geo: () => towerGeo(1), x, z: BACK_Z, hw: 1.3, hd: 1.3 },
+    pad: { x, z: z + 3.4 },
+    ghost: { geo: () => towerGeo(1), x, z, hw: 1.3, hd: 1.3 },
     stages: [
       { name: 'Archer Tower', icon: '🏹', cost, req: req0, desc: 'Shoots raiders in range', buy: mk(1) },
       { name: 'Tower Lv 2', icon: '🏹', cost: 160, req: { wave: 3 }, desc: 'Stone tower, more damage', buy: mk(2) },
@@ -133,7 +141,7 @@ function towerSlot(id: string, x: number, cost: number, req0: Req): void {
       { name: 'Tower Lv 4', icon: '🏹', cost: 1500, req: { keep: 5 }, desc: 'Longer range, faster arrows', buy: mk(4) },
       { name: 'Tower Lv 5', icon: '🏹', cost: 3500, req: { keep: 6 }, desc: 'Fires three arrows at once', buy: mk(5) },
     ],
-    rebuild: (s) => St.buildTower(s, x, BACK_Z, s.stage),
+    rebuild: (s) => St.buildTower(s, x, z, s.stage),
   });
 }
 
@@ -142,15 +150,15 @@ const SPECIAL_GEO: Record<St.SpecialKind, (lv: number) => THREE.BufferGeometry> 
   cannon: cannonBaseGeo, aerie: aerieGeo, roost: roostGeo,
 };
 
-function specialSlot(id: string, kind: St.SpecialKind, x: number, stages: Omit<Stage, 'buy'>[]): void {
-  const mk = (lv: number) => (s: Slot) => St.buildSpecial(s, kind, x, FRONT_Z, lv);
+function specialSlot(id: string, kind: St.SpecialKind, x: number, stages: Omit<Stage, 'buy'>[], z = FRONT_Z): void {
+  const mk = (lv: number) => (s: Slot) => St.buildSpecial(s, kind, x, z, lv);
   def({
     id,
     group: 'Towers',
-    pad: { x, z: ROW_PAD_Z },
-    ghost: { geo: () => SPECIAL_GEO[kind](1), x, z: FRONT_Z, hw: 1.3, hd: 1.3 },
+    pad: { x, z: z + (ROW_PAD_Z - ROW_Z) },
+    ghost: { geo: () => SPECIAL_GEO[kind](1), x, z, hw: 1.3, hd: 1.3 },
     stages: stages.map((st, i) => ({ ...st, buy: mk(i + 1) })),
-    rebuild: (s) => St.buildSpecial(s, kind, x, FRONT_Z, s.stage),
+    rebuild: (s) => St.buildSpecial(s, kind, x, z, s.stage),
   });
 }
 
@@ -168,8 +176,8 @@ function fieldSlot(id: string, kind: St.SpecialKind, x: number, z: number, pad: 
   });
 }
 
-function trapSlot(id: string, kind: St.TrapKind, x: number, req0: Req): void {
-  const mk = (lv: number) => (s: Slot) => St.buildTrap(s, kind, x, TRAP_Z, lv);
+function trapSlot(id: string, kind: St.TrapKind, x: number, req0: Req, z = TRAP_Z): void {
+  const mk = (lv: number) => (s: Slot) => St.buildTrap(s, kind, x, z, lv);
   const stages: Stage[] =
     kind === 'spikes'
       ? [
@@ -186,8 +194,8 @@ function trapSlot(id: string, kind: St.TrapKind, x: number, req0: Req): void {
   def({
     id,
     group: 'Traps',
-    pad: { x, z: TRAP_Z },
-    ghost: { geo: () => (kind === 'spikes' ? spikesGeo(1) : tarGeo(1)), x, z: TRAP_Z, hw: 1.8, hd: 1.8 },
+    pad: { x, z },
+    ghost: { geo: () => (kind === 'spikes' ? spikesGeo(1) : tarGeo(1)), x, z, hw: 1.8, hd: 1.8 },
     stages,
   });
 }
@@ -238,42 +246,13 @@ export function initSlots(): void {
   towerSlot('tower1', -20, 90, { wave: 2 });
   towerSlot('tower4', 20, 90, { wave: 2 });
 
-  specialSlot('ballista', 'ballista', 0, [
-    { name: 'Ballista', icon: '🎯', cost: 1100, req: { wave: 16 }, desc: 'Giant bolts pierce whole lines of enemies' },
-    { name: 'Ballista Lv 2', icon: '🎯', cost: 2200, req: { keep: 4 }, desc: 'Heavier bolts' },
-    { name: 'Ballista Lv 3', icon: '🎯', cost: 4500, req: { keep: 5 }, desc: 'Iron-tipped bolts, faster reload' },
-    { name: 'Ballista Lv 4', icon: '🎯', cost: 9000, req: { keep: 7 }, desc: 'Siege-breaker bolts' },
-  ]);
-  specialSlot('frost', 'frost', -14.5, [
-    { name: 'Frost Tower', icon: '❄️', cost: 1400, req: { wave: 22 }, desc: 'Slows everything nearby' },
-    { name: 'Frost Tower Lv 2', icon: '❄️', cost: 2800, req: { keep: 5 }, desc: 'Wider, colder aura' },
-    { name: 'Frost Tower Lv 3', icon: '❄️', cost: 6000, req: { keep: 6 }, desc: 'Halves enemy speed' },
-  ]);
-  specialSlot('mage', 'mage', 14.5, [
-    { name: 'Mage Tower', icon: '⚡', cost: 2000, req: { wave: 26 }, desc: 'Chain lightning ignores armor' },
-    { name: 'Mage Tower Lv 2', icon: '⚡', cost: 3500, req: { keep: 5 }, desc: 'Lightning jumps further' },
-    { name: 'Mage Tower Lv 3', icon: '⚡', cost: 7000, req: { keep: 6 }, desc: 'Stronger storms' },
-    { name: 'Mage Tower Lv 4', icon: '⚡', cost: 13000, req: { keep: 7 }, desc: 'Archmage: six jumps' },
-  ]);
-  specialSlot('fire', 'fire', -25.5, [
-    { name: 'Fire Tower', icon: '🔥', cost: 2600, req: { wave: 32 }, desc: 'Fireballs that set groups alight' },
-    { name: 'Fire Tower Lv 2', icon: '🔥', cost: 4500, req: { keep: 6 }, desc: 'Bigger fireballs' },
-    { name: 'Fire Tower Lv 3', icon: '🔥', cost: 9000, req: { keep: 7 }, desc: 'Hotter flames' },
-    { name: 'Fire Tower Lv 4', icon: '🔥', cost: 16000, req: { keep: 8 }, desc: 'Inferno' },
-  ]);
-  specialSlot('spire', 'spire', 25.5, [
-    { name: 'Holy Spire', icon: '✨', cost: 5000, req: { wave: 44 }, desc: 'Heals troops, mends walls, smites undead' },
-    { name: 'Holy Spire Lv 2', icon: '✨', cost: 9000, req: { keep: 7 }, desc: 'Stronger blessings' },
-    { name: 'Holy Spire Lv 3', icon: '✨', cost: 16000, req: { keep: 8 }, desc: 'Radiant' },
-  ]);
+  specialSlot('ballista', 'ballista', 0, SPECIAL_STAGES.ballista);
+  specialSlot('frost', 'frost', -14.5, SPECIAL_STAGES.frost);
+  specialSlot('mage', 'mage', 14.5, SPECIAL_STAGES.mage);
+  specialSlot('fire', 'fire', -25.5, SPECIAL_STAGES.fire);
+  specialSlot('spire', 'spire', 25.5, SPECIAL_STAGES.spire);
 
   // Counter-siege: cannons out-range trebuchets; griffins and the dragon fly anywhere.
-  const cannonStages = (first: Req): Omit<Stage, 'buy'>[] => [
-    { name: 'Cannon Battery', icon: '💣', cost: 3500, req: first, desc: 'Huge range. Blasts siege engines and archers first' },
-    { name: 'Cannon Lv 2', icon: '💣', cost: 7500, req: { keep: 5 }, desc: 'Bigger shot, faster reload' },
-    { name: 'Bronze Cannon', icon: '💣', cost: 16000, req: { keep: 6 }, desc: 'Wider blast, longer range' },
-    { name: 'Runic Cannon', icon: '💣', cost: 34000, req: { keep: 7 }, desc: 'Devastating' },
-  ];
   fieldSlot('cannon1', 'cannon', -4.8, -8.4, { x: -4.8, z: -5.0 }, cannonStages({ wave: 26, keep: 4 }));
   fieldSlot('cannon2', 'cannon', 4.8, -8.4, { x: 4.8, z: -5.0 }, cannonStages({ wave: 33, keep: 4 }));
   fieldSlot('aerie', 'aerie', 15.6, -6.0, { x: 11.4, z: -6.0 }, [
@@ -476,7 +455,54 @@ export function initSlots(): void {
       stages: [{ name: 'Merchant', icon: '🛒', cost: 100, req: { flag: 'merchant' }, desc: '', buy: () => undefined }],
     });
   }
+  // The game mode's own pads (the March North's).
+  Hooks.slots?.();
 }
+
+/** Special towers that can stand on more than one line (the March North builds them at its second front too). */
+const SPECIAL_STAGES: Record<'ballista' | 'frost' | 'mage' | 'fire' | 'spire', Omit<Stage, 'buy'>[]> = {
+  ballista: [
+    { name: 'Ballista', icon: '🎯', cost: 1100, req: { wave: 16 }, desc: 'Giant bolts pierce whole lines of enemies' },
+    { name: 'Ballista Lv 2', icon: '🎯', cost: 2200, req: { keep: 4 }, desc: 'Heavier bolts' },
+    { name: 'Ballista Lv 3', icon: '🎯', cost: 4500, req: { keep: 5 }, desc: 'Iron-tipped bolts, faster reload' },
+    { name: 'Ballista Lv 4', icon: '🎯', cost: 9000, req: { keep: 7 }, desc: 'Siege-breaker bolts' },
+  ],
+  frost: [
+    { name: 'Frost Tower', icon: '❄️', cost: 1400, req: { wave: 22 }, desc: 'Slows everything nearby' },
+    { name: 'Frost Tower Lv 2', icon: '❄️', cost: 2800, req: { keep: 5 }, desc: 'Wider, colder aura' },
+    { name: 'Frost Tower Lv 3', icon: '❄️', cost: 6000, req: { keep: 6 }, desc: 'Halves enemy speed' },
+  ],
+  mage: [
+    { name: 'Mage Tower', icon: '⚡', cost: 2000, req: { wave: 26 }, desc: 'Chain lightning ignores armor' },
+    { name: 'Mage Tower Lv 2', icon: '⚡', cost: 3500, req: { keep: 5 }, desc: 'Lightning jumps further' },
+    { name: 'Mage Tower Lv 3', icon: '⚡', cost: 7000, req: { keep: 6 }, desc: 'Stronger storms' },
+    { name: 'Mage Tower Lv 4', icon: '⚡', cost: 13000, req: { keep: 7 }, desc: 'Archmage: six jumps' },
+  ],
+  fire: [
+    { name: 'Fire Tower', icon: '🔥', cost: 2600, req: { wave: 32 }, desc: 'Fireballs that set groups alight' },
+    { name: 'Fire Tower Lv 2', icon: '🔥', cost: 4500, req: { keep: 6 }, desc: 'Bigger fireballs' },
+    { name: 'Fire Tower Lv 3', icon: '🔥', cost: 9000, req: { keep: 7 }, desc: 'Hotter flames' },
+    { name: 'Fire Tower Lv 4', icon: '🔥', cost: 16000, req: { keep: 8 }, desc: 'Inferno' },
+  ],
+  spire: [
+    { name: 'Holy Spire', icon: '✨', cost: 5000, req: { wave: 44 }, desc: 'Heals troops, mends walls, smites undead' },
+    { name: 'Holy Spire Lv 2', icon: '✨', cost: 9000, req: { keep: 7 }, desc: 'Stronger blessings' },
+    { name: 'Holy Spire Lv 3', icon: '✨', cost: 16000, req: { keep: 8 }, desc: 'Radiant' },
+  ],
+};
+
+/** Counter-siege cannons, first unlocked by `first`. */
+function cannonStages(first: Req): Omit<Stage, 'buy'>[] {
+  return [
+    { name: 'Cannon Battery', icon: '💣', cost: 3500, req: first, desc: 'Huge range. Blasts siege engines and archers first' },
+    { name: 'Cannon Lv 2', icon: '💣', cost: 7500, req: { keep: 5 }, desc: 'Bigger shot, faster reload' },
+    { name: 'Bronze Cannon', icon: '💣', cost: 16000, req: { keep: 6 }, desc: 'Wider blast, longer range' },
+    { name: 'Runic Cannon', icon: '💣', cost: 34000, req: { keep: 7 }, desc: 'Devastating' },
+  ];
+}
+
+/** The pad builders, for a game mode that adds its own (src/march/). */
+export const PadKit = { def, wallSlot, towerSlot, specialSlot, fieldSlot, trapSlot, SPECIAL_STAGES, cannonStages };
 
 /** Give a temporary pad a new offer and show it again. */
 export function setTempOffer(id: string, st: Omit<Stage, 'req'>): void {
@@ -508,6 +534,7 @@ export function reservedRects(): Rect[] {
   r.push({ x: MINE_POS.x, z: MINE_POS.z, hw: 4.5, hd: 2.2 });
   r.push({ x: QUARRY_SIGN_POS.x, z: QUARRY_SIGN_POS.z, hw: 1, hd: 1 });
   r.push({ x: MERCHANT_CART.x, z: MERCHANT_CART.z, hw: 1.4, hd: 1 });
+  r.push(...(Hooks.reserved?.() ?? []));
   return r;
 }
 
@@ -529,6 +556,7 @@ function reqMet(req?: Req): boolean {
 }
 
 function shouldShow(s: Slot): boolean {
+  if (s.hide?.()) return false;
   if (s.cooldown > 0) return false;
   if (s.destroyed) return true;
   if (s.stage >= s.stages.length) return false;
@@ -582,7 +610,7 @@ function drawCoin(c: CanvasRenderingContext2D, x: number, y: number, r: number):
   c.fill();
 }
 
-export type PadStyle = 'buy' | 'sell' | 'coins' | 'rebuild';
+export type PadStyle = 'buy' | 'sell' | 'coins' | 'rebuild' | 'refund';
 
 function makeView(x: number, z: number): PadView {
   const group = new THREE.Group();
@@ -624,7 +652,7 @@ function drawFace(v: PadView, style: PadStyle, icon: string, cost: number, canAf
   v.faceKey = key;
   const c = v.canvas.getContext('2d')!;
   c.clearRect(0, 0, 256, 256);
-  const border = style === 'sell' ? '#a6ef85' : style === 'coins' ? '#ffd54a' : style === 'rebuild' ? '#ff9a76' : '#ffffff';
+  const border = style === 'sell' || style === 'refund' ? '#a6ef85' : style === 'coins' ? '#ffd54a' : style === 'rebuild' ? '#ff9a76' : '#ffffff';
   c.lineWidth = 12;
   c.strokeStyle = border;
   c.setLineDash([30, 16]);
@@ -658,12 +686,17 @@ function drawFace(v: PadView, style: PadStyle, icon: string, cost: number, canAf
     c.font = `92px ${EMOJI_FONT}`;
     c.fillStyle = '#ffffff';
     c.fillText(icon, 128, 98);
-    const txt = String(cost);
-    c.font = `64px ${TEXT_FONT}`;
-    const w = c.measureText(txt).width;
-    const cx = 128 + 22;
-    drawCoin(c, cx - w / 2 - 30, 190, 22);
-    outline(txt, cx, 192, 64, canAfford ? '#ffffff' : '#ffb4a8');
+    if (style === 'refund' && cost <= 0) {
+      // Nothing to pay or get back: just stand here.
+      outline('HOLD', 128, 196, 54, '#ffffff');
+    } else {
+      const txt = style === 'refund' ? `+${cost}` : String(cost);
+      c.font = `64px ${TEXT_FONT}`;
+      const w = c.measureText(txt).width;
+      const cx = 128 + 22;
+      drawCoin(c, cx - w / 2 - 30, 190, 22);
+      outline(txt, cx, 192, 64, style === 'refund' ? '#a6ef85' : canAfford ? '#ffffff' : '#ffb4a8');
+    }
   }
   v.tex.needsUpdate = true;
 }
@@ -695,8 +728,8 @@ function drawLabel(v: PadView, name: string, desc: string): void {
   v.labelTex.needsUpdate = true;
 }
 
-/** Fixed pads (SELL / COINS) that never get bought. */
-export function makeStaticPad(x: number, z: number, style: 'sell' | 'coins', name: string, desc: string): void {
+/** Fixed pads (SELL / COINS) that never get bought. `show(false)` hides one until it's wanted. */
+export function makeStaticPad(x: number, z: number, style: 'sell' | 'coins', name: string, desc: string): { show(on: boolean): void } {
   const v = makeView(x, z);
   const sp = { v, draw: () => { drawFace(v, style, '', 0, true); drawLabel(v, name, desc); } };
   sp.draw();
@@ -704,6 +737,14 @@ export function makeStaticPad(x: number, z: number, style: 'sell' | 'coins', nam
   v.group.scale.setScalar(1);
   v.state = 'shown';
   staticPads.push(sp);
+  return {
+    show(on: boolean): void {
+      if (on === (v.state === 'in' || v.state === 'shown')) return;
+      v.state = on ? 'in' : 'out';
+      v.anim = 0;
+      if (on) v.group.visible = true;
+    },
+  };
 }
 const staticPads: { v: PadView; draw: () => void }[] = [];
 
@@ -736,15 +777,20 @@ function hideView(s: Slot): void {
   }
 }
 
+/** The stage bought by standing on the pad (not by paying), if that's what it shows now. */
+const holdStage = (s: Slot): Stage | null => (!s.destroyed && s.stages[s.stage]?.hold ? s.stages[s.stage] : null);
+
 function refreshFace(s: Slot): void {
   const v = s.view;
   if (!v) return;
   const cost = costOf(s);
   const remaining = cost - s.paid;
   const icon = s.destroyed ? '🔨' : s.stages[s.stage]?.icon ?? '';
-  drawFace(v, s.destroyed ? 'rebuild' : 'buy', icon, remaining, G.coins >= remaining);
+  const hold = holdStage(s);
+  if (hold) drawFace(v, 'refund', icon, hold.refund?.() ?? 0, true);
+  else drawFace(v, s.destroyed ? 'rebuild' : 'buy', icon, remaining, G.coins >= remaining);
   drawLabel(v, nameOf(s), s.destroyed ? 'Half price' : s.stages[s.stage]?.desc ?? '');
-  v.fill.scale.z = Math.max(0.001, s.paid / Math.max(1, cost));
+  v.fill.scale.z = Math.max(0.001, hold ? s.acc / hold.hold! : s.paid / Math.max(1, cost));
 }
 
 function animView(v: PadView, dt: number, near: boolean): void {
@@ -772,6 +818,10 @@ let refreshT = 0;
 let payFxT = 0;
 let lastOn: Slot | null = null;
 let denied = false;
+/** How long the hero has stood still. Pads pay out only once he has stopped on them, so walking
+ * across one on the way somewhere doesn't spend anything. */
+let stillT = 0;
+const SETTLE = 0.3;
 
 export function refreshPads(silent: boolean): void {
   for (const s of slots) {
@@ -820,6 +870,12 @@ function complete(s: Slot): void {
 }
 
 function pay(s: Slot, dt: number): void {
+  const hold = holdStage(s);
+  if (hold) {
+    s.acc += dt;
+    if (s.acc >= hold.hold!) complete(s);
+    return;
+  }
   const cost = costOf(s);
   const remaining = cost - s.paid;
   if (remaining <= 0) {
@@ -878,9 +934,12 @@ export function updatePads(dt: number): void {
   const on = padUnderHero();
   if (on !== lastOn) {
     denied = false;
+    // Stepping off a pad you hold starts it over.
+    if (lastOn && holdStage(lastOn)) lastOn.acc = 0;
     lastOn = on;
   }
-  if (on) pay(on, dt);
+  stillT = hero.moving ? 0 : stillT + dt;
+  if (on && stillT >= SETTLE) pay(on, dt);
 
   for (const s of slots) {
     if (s.cooldown > 0) s.cooldown -= dt;

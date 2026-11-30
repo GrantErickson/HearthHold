@@ -40,6 +40,12 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
   through several waves and the game offers a harder siege (once, if you say
   no); lose the same wave twice and it offers an easier retry.
 - **Game speed** 1× to 3×, day/night, act seasons and weather.
+- **New, in development: the March North.** A second game on the main menu, open
+  to everyone: hold the valley for ten waves, then build a battering ram, walk
+  it to the Warlord's gate with your soldiers behind you, beat him and claim his
+  fortress. The map opens north: a new wall line to build, a trading post in his
+  hall, a gold outpost out in the raider lands, and the old wall to keep or tear
+  down for coins. No orders: everything is done by walking. It has its own save.
 
 The full design is in [SPEC.md](SPEC.md).
 
@@ -115,6 +121,8 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/structures.ts`                              | Keep, walls, towers, special towers, traps, market economy, collisions    |
 | `src/layout.ts`                                  | Where walls stand (slots anywhere, either way round) and the garrison's posts |
 | `src/nav.ts`                                     | Flow fields: how enemies can find their way round buildings               |
+| `src/mode.ts`, `src/hooks.ts`                    | Which game is being played, and where a game mode plugs into the shared one |
+| `src/march/`                                     | The March North: its ground (`layout.ts`), the Warlord's fortress, your battering ram, the story and its pads (`march.ts`), the fortress models |
 | `src/projectiles.ts`                             | Arrows, magic bolts, boulders, ballista bolts, fireballs, meteors         |
 | `src/world.ts`                                   | Ground, grass, scenery, trees / rocks / gold / crystals                   |
 | `src/env.ts`                                     | Lighting, day/night, act palettes, seasons and weather                    |
@@ -143,7 +151,9 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
   to try other numbers for that difficulty. Add `&walls=outer` (or open
   `/?walls=outer`) for a second line of walls out on the field, `&walls=ring`
   for a pen of walls running both ways, or `&paths=field` to have enemies find
-  their way by flow fields.
+  their way by flow fields. Add `&march` to play the March North instead
+  (`/?march` opens it outside the bot too); the report then follows the siege
+  in a `march` column.
 - **Skip ahead to a later wave:** on the dev server, the main menu has a
   *Skip ahead* panel. Pick a wave (or an act / boss shortcut), a starting base
   and optional god mode. You can also link straight to it, e.g.

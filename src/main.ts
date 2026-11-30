@@ -7,7 +7,7 @@ import { CFG } from './config';
 import { World } from './world';
 import { Env } from './env';
 import * as St from './structures';
-import { initSlots, reservedRects, makeStaticPad, updatePads, refreshPads, redrawPadText } from './pads';
+import { initSlots, reservedRects, makeStaticPad, updatePads, refreshPads, redrawPadText, slots } from './pads';
 import { heroInit, heroUpdate, hero, maxHp } from './hero';
 import { Units, enemies, Sally } from './units';
 import { Proj } from './projectiles';
@@ -34,6 +34,11 @@ import { Power } from './power';
 import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASES, type JumpBase } from './debug';
 import { isInsider, insiderHash } from './insider';
 import { Diff, watchWave, noteLoss, offerHarder } from './difficulty';
+import { Hooks } from './hooks';
+import { L } from './layout';
+import { MODE, setNextMode, type Mode } from './mode';
+// The March North plugs itself in through hooks.ts when it's the mode being played.
+import { March } from './march/march';
 
 const BOOT_KEY = 'hearthold-boot';
 /** Set for the rest of the tab session once "skip ahead" is used, so retries and Continue keep the test keys. */
@@ -75,6 +80,7 @@ function step(dt: number): void {
   updateThreats(dt);
   updateAbilities(dt);
   updateHappenings(dt);
+  Hooks.update?.(dt);
   updateFX(dt);
   objective = updateTutorial();
 }
@@ -240,13 +246,23 @@ function resume(): void {
   last = performance.now();
 }
 
-function reloadWith(mode: 'new' | 'continue'): void {
+function reloadWith(mode: 'new' | 'continue', game: Mode = MODE): void {
   try {
     sessionStorage.setItem(BOOT_KEY, mode);
   } catch {
     /* ignore */
   }
-  location.reload();
+  if (game === MODE) {
+    location.reload();
+    return;
+  }
+  // The other game: the world is laid out for one at boot (mode.ts).
+  setNextMode(game);
+  const u = new URL(location.href);
+  u.searchParams.delete('march');
+  u.searchParams.delete('classic');
+  if (u.href === location.href) location.reload();
+  else location.replace(u.href);
 }
 
 function startNew(): void {
@@ -267,7 +283,7 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG };
 }
 
 /** Insiders: start at a later wave with a base built from a typical run's income. */
@@ -375,13 +391,20 @@ function boot(): void {
   St.initBase();
   makeStaticPad(St.market.drop.x, St.market.drop.z, 'sell', 'Market', 'Drop wood, stone, gold & crystal here');
   makeStaticPad(St.market.coin.x, St.market.coin.z, 'coins', 'Coins', 'Stand here to collect');
+  Hooks.init?.();
   heroInit();
   initHappenings();
   refreshPads(true);
   if (!G.autotest) warmUp(renderer);
 
   UI.init({
-    play: () => {
+    play: (game) => {
+      // The other game is laid out differently: load it, and start there.
+      if (game !== MODE) {
+        Save.clear(game);
+        reloadWith('new', game);
+        return;
+      }
       // A normal game from the menu leaves test mode (unless the URL asked for ?debug).
       if (!params.has('debug')) {
         G.debug = false;
@@ -394,7 +417,10 @@ function boot(): void {
       }
       startNew();
     },
-    cont: startContinue,
+    cont: (game) => {
+      if (game !== MODE) reloadWith('continue', game);
+      else startContinue();
+    },
     newGame: () => {
       Save.clear();
       reloadWith('new');

@@ -15,7 +15,9 @@ export type GameEvent =
   /** The difficulty setting changed (new level). */
   | 'difficulty'
   /** Something the hero should deal with: { kind, ... } (see threats.ts). */
-  | 'threat';
+  | 'threat'
+  /** The March North moved on: 'fortress' (raised), 'breach', 'lordDown', 'captured'. */
+  | 'march';
 
 type Handler = (arg?: unknown) => void;
 const handlers = new Map<GameEvent, Handler[]>();
