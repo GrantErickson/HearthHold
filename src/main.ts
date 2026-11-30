@@ -35,6 +35,7 @@ import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASE
 import { isInsider, insiderHash } from './insider';
 import { Diff, watchWave, noteLoss, offerHarder } from './difficulty';
 import { Hooks } from './hooks';
+import { Feedback } from './feedback';
 import { L } from './layout';
 import { MODE, setNextMode, type Mode } from './mode';
 // The March North plugs itself in through hooks.ts when it's the mode being played.
@@ -283,7 +284,7 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback };
 }
 
 /** Insiders: start at a later wave with a base built from a typical run's income. */
@@ -447,6 +448,10 @@ function boot(): void {
   void initNative({
     pause,
     back: () => {
+      if (UI.screen === 'feedback') {
+        UI.closeFeedback();
+        return true;
+      }
       if (!inGame()) return false;
       if (UI.choosing) UI.closeChoices();
       else if (UI.screen === 'suggest') UI.answerSuggest(false);
@@ -465,6 +470,10 @@ function boot(): void {
     }
     if (UI.screen === 'suggest') {
       if (e.code === 'Escape') UI.answerSuggest(false);
+      return;
+    }
+    if (UI.screen === 'feedback') {
+      if (e.code === 'Escape') UI.closeFeedback();
       return;
     }
     if (e.code === 'Escape' && UI.soundOpen) UI.closeSoundMenu();

@@ -92,6 +92,34 @@ screen it dims and locks as usual), the game pauses when you switch away, and
 Android's back button pauses. Setup, signing, version numbers and publishing:
 [docs/native-app-capawesome.md](docs/native-app-capawesome.md).
 
+## Player feedback
+
+Players can rate the game and send a message from the pause screen, the main
+menu and the end screens (*Send feedback*). It goes to the *HearthHold Feedback*
+Google Form, so the answers collect in its responses (or a linked Sheet) with
+no server to run: the stars answer "How much did you enjoy playing so far", and
+the message "How could we make it better?". After the message comes the kind
+the player picked and a line of context: the version, web or app, which game
+and wave, the difficulty, the hero's and keep's levels, the screen size and the
+browser's user agent. Nothing goes unless the player presses Send; without a
+connection it waits on the device and goes later.
+
+The form is set in `FEEDBACK_FORM` in [src/feedback.ts](src/feedback.ts): its
+address (ending in `/formResponse`) and the id of each question. To change the
+form or use another:
+
+- It needs a **Paragraph** question for the message. A 1–5 **Linear scale** for
+  how much they enjoy it is optional (the stars show only if it's set), and so
+  are **Short answer** questions for the kind and the context line (left out,
+  they follow the message).
+- Leave sign-in and email collection off: the game posts the form anonymously,
+  and a form that needs sign-in drops it.
+- The ids: from the form's menu, *Get pre-filled link*, answer each question
+  and get the link; each answer shows in it as `entry.<id>=…`.
+- Then send a test from the pause screen and check it arrives: the form doesn't
+  let the game see its reply, so a wrong id fails silently. With
+  `FEEDBACK_FORM` set to `null` the buttons show only in test mode (`?debug`).
+
 ## Controls
 
 - **Move:** WASD / arrow keys, or touch and drag anywhere (mouse drag works too).
@@ -141,6 +169,7 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/ui.ts`, `src/style.css`, `index.html`       | HUD, ability bar, perk picker and menus                                   |
 | `src/debug.ts`                                   | Debug cheats and the autotest bot (see SPEC §13)                          |
 | `src/native.ts`                                  | App-only glue: status bar, keep awake, pause in background, back button   |
+| `src/feedback.ts`                                | Player feedback to a Google Form: the form, what's sent, the offline outbox |
 | `ios/`, `android/`, `capacitor.config.json`       | The native app projects (Capacitor 8)                                     |
 | `capawesome.config.json`, `scripts/app-version.mjs` | Capawesome Cloud build commands; writes version and build numbers      |
 | `resources/`                                     | App icon and splash (drawn in `keep.svg`)                                 |

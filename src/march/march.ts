@@ -555,6 +555,7 @@ function install(): void {
   Hooks.objective = objective;
   Hooks.botGoal = botGoal;
   Hooks.botNote = botNote;
+  Hooks.describe = () => `seed ${MS.seed}: ${botNote()}`;
   Hooks.botSell = () => {
     const b = Base.frontBase();
     return b ? holdAt(b.hold, SPOT.trade[0], SPOT.trade[1]) : null;

@@ -905,6 +905,133 @@ h2 {
 .how b {
   color: var(--ink);
 }
+/* ── Feedback ── */
+.linkbtn {
+  appearance: none;
+  display: inline-block;
+  margin-top: 14px;
+  padding: 7px 16px;
+  font-size: 16px;
+  color: var(--ink-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+}
+.linkbtn:hover {
+  filter: brightness(1.2);
+}
+.linkbtn:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.fb-rate {
+  margin: 0 0 12px;
+}
+.fb-q {
+  font-size: 18px;
+}
+.fb-stars {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+.fb-stars button {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  font: 36px/1.1 system-ui, 'Segoe UI Symbol', sans-serif;
+  color: #4a5378;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  transition: transform 0.08s, color 0.1s;
+}
+.fb-stars button.on {
+  color: var(--gold);
+}
+.fb-stars button:active {
+  transform: scale(0.88);
+}
+.fb-stars button:focus-visible {
+  outline: 3px solid var(--gold);
+  border-radius: 8px;
+}
+.fb-ends {
+  display: flex;
+  justify-content: space-between;
+  width: min(230px, 100%);
+  margin: 0 auto;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 12px;
+  color: rgba(255, 250, 240, 0.6);
+}
+.fb-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.fb-kinds button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 15px;
+  color: var(--ink);
+  background: #3a4266;
+}
+.fb-kinds button:hover {
+  filter: brightness(1.15);
+}
+.fb-kinds button.on {
+  background: var(--gold);
+  color: #4a2c00;
+}
+#fbText {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  /* 16px or more, or iPhones zoom in when it's tapped. */
+  font: 16px/1.4 system-ui, 'Segoe UI', sans-serif;
+  text-align: left;
+  color: var(--ink);
+  background: #1b2033;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  padding: 10px 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#fbText::placeholder {
+  color: rgba(255, 250, 240, 0.45);
+}
+#fbText:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+.fb-status {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.fb-status.good {
+  color: var(--green);
+}
+.fb-status.warn {
+  color: var(--gold);
+}
+.fb-status.bad {
+  color: var(--red);
+}
+#fbSend:disabled {
+  filter: grayscale(0.6) brightness(0.8);
+  cursor: default;
+  transform: none;
+}
+
 .foot {
   margin: 14px 0 0;
   font-family: system-ui, 'Segoe UI', sans-serif;

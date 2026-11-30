@@ -365,6 +365,23 @@ From Act II the walls alone aren't enough:
 - **Checkpoint** at the start of every build phase: coins, waves, every pad's
   stage, hero level/XP/perks/relics, research and stats.
 
+### Feedback
+
+- *Send feedback* on the pause screen, the main menu and the end screens opens a
+  box: how much they're enjoying it (one to five stars, tap again to clear), a
+  kind to pick (idea, something's wrong, too hard or easy, other; the hint in
+  the box changes with it) and a message of up to 2000 characters. Either the
+  stars or a message is enough to send. *Back*, Esc or Android's back button
+  returns to the screen it came from, keeping the draft.
+- It posts to the HearthHold Feedback Google Form (`src/feedback.ts`, see the
+  README): the stars to its 1–5 scale, the message to its paragraph question,
+  followed by the kind and a line of context: version, web or app, game and
+  wave and phase, difficulty, hero and keep levels, the March's seed and state,
+  test mode, screen size, touch, user agent. Offline, it waits in the device's
+  outbox (the last ten) and goes when the connection is back or the game is
+  next opened.
+- With no form set, the buttons show only in test mode, and sending says so.
+
 ### Difficulty
 
 Picked with a slider on the main menu and in the pause menu (the icons under it

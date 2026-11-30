@@ -115,6 +115,7 @@
           <div class="dev-info" id="jumpInfo"></div>
           <button class="btn gold" id="btnJump">Start at wave 21</button>
         </div>
+        <button type="button" class="linkbtn" data-feedback hidden>💬 Send feedback</button>
         <p class="foot">No ads. No tracking. Progress is saved on this device at the start of every wave.</p>
       </div>
     </section>
@@ -135,6 +136,7 @@
           </div>
           <div class="diff in-game" data-diff></div>
           <button class="btn" id="btnRestart">Restart this wave</button>
+          <button class="btn" data-feedback hidden>💬 Send feedback</button>
           <button class="btn" id="btnMenu">Main menu</button>
         </div>
         <div class="hero-sheet" id="heroSheet"></div>
@@ -182,6 +184,7 @@
           <button class="btn primary" id="btnRetry">Retry wave</button>
           <button class="btn" id="btnNew2">New game</button>
         </div>
+        <button type="button" class="linkbtn" data-feedback hidden>💬 Send feedback</button>
       </div>
     </section>
 
@@ -195,6 +198,30 @@
           <button class="btn primary" id="btnEndless">Keep playing (endless)</button>
           <button class="btn" id="btnNew3">New game</button>
         </div>
+        <button type="button" class="linkbtn" data-feedback hidden>💬 Send feedback</button>
+      </div>
+    </section>
+
+    <section class="screen" id="feedback" hidden>
+      <div class="panel">
+        <div class="crest" aria-hidden="true">💬</div>
+        <h2>Send feedback</h2>
+        <p class="tag">Ideas, bugs, too hard or too easy: help shape the game.</p>
+        <form id="fbForm" autocomplete="off">
+          <div class="fb-rate" id="fbRateBox">
+            <div class="fb-q" id="fbRateQ">How much are you enjoying it?</div>
+            <div class="fb-stars" id="fbStars" role="radiogroup" aria-labelledby="fbRateQ"></div>
+            <div class="fb-ends" aria-hidden="true"><span>Hated it</span><span>Loved it!</span></div>
+          </div>
+          <div class="fb-kinds" id="fbKinds" role="radiogroup" aria-label="What is it about?"></div>
+          <textarea id="fbText" maxlength="2000" rows="5" aria-label="Your message" enterkeyhint="enter"></textarea>
+          <p class="fb-status" id="fbStatus" aria-live="polite"></p>
+          <div class="stack">
+            <button class="btn primary" type="submit" id="fbSend">Send</button>
+            <button class="btn" type="button" id="fbBack">Back</button>
+          </div>
+        </form>
+        <p class="foot">Sent with your rating and message: the game version, which game and wave you're on, and your device and browser type. Nothing else.</p>
       </div>
     </section>
 

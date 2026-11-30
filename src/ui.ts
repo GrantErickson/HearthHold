@@ -26,6 +26,7 @@ import { Input } from './input';
 import { Power } from './power';
 import type { Mode } from './mode';
 import { Hooks } from './hooks';
+import { Feedback, FEEDBACK_KINDS, type FeedbackKind } from './feedback';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -49,7 +50,7 @@ export interface UIHandlers {
   jump(wave: number, base: JumpBase, god: boolean): void;
 }
 
-type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest';
+type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest' | 'feedback';
 
 const lastText = new WeakMap<HTMLElement, string>();
 function setText(el: HTMLElement, s: string): void {
@@ -188,6 +189,132 @@ function refreshInsider(): void {
   $('devPanel').hidden = !src;
   if (src) setText($('jumpWho'), `insiders only${INSIDER_LABEL[src]}`);
   $('btnInsiderOff').hidden = src !== 'code';
+}
+
+// ───────────────────────────── Feedback ─────────────────────────────
+
+/** The screen the feedback box was opened from, to go back to. */
+let fbFrom: ScreenId | null = null;
+let fbKind: FeedbackKind | null = null;
+let fbRating: number | null = null;
+let fbBusy = false;
+const FB_HINT: Record<FeedbackKind | 'none', string> = {
+  none: 'How could it be more fun? Concrete ideas are best, but "this part is boring" helps too.',
+  idea: 'What would you add or change?',
+  bug: 'What happened, and what were you doing just before?',
+  balance: 'What felt too hard or too easy, and around which wave?',
+  other: 'Anything at all.',
+};
+
+function fbStatus(msg: string, cls = ''): void {
+  const el = $('fbStatus');
+  el.textContent = msg;
+  el.className = `fb-status ${cls}`;
+}
+
+function refreshFeedbackForm(): void {
+  const text = $<HTMLTextAreaElement>('fbText');
+  for (const b of $('fbKinds').querySelectorAll<HTMLButtonElement>('button')) {
+    const on = b.dataset.kind === fbKind;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  $('fbStars')
+    .querySelectorAll<HTMLButtonElement>('button')
+    .forEach((b, i) => {
+      b.classList.toggle('on', !!fbRating && i < fbRating);
+      b.setAttribute('aria-checked', String(fbRating === i + 1));
+    });
+  text.placeholder = FB_HINT[fbKind ?? 'none'];
+  const send = $<HTMLButtonElement>('fbSend');
+  send.disabled = fbBusy || (!text.value.trim() && !fbRating);
+  setText(send, fbBusy ? 'Sending…' : 'Send');
+}
+
+function initFeedback(): void {
+  const form = $<HTMLFormElement>('fbForm');
+  const text = $<HTMLTextAreaElement>('fbText');
+  const kinds = $('fbKinds');
+  for (const [k, label] of Object.entries(FEEDBACK_KINDS) as [FeedbackKind, string][]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.kind = k;
+    b.textContent = label;
+    b.setAttribute('role', 'radio');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      Sfx.unlock();
+      Sfx.play('click');
+      fbKind = fbKind === k ? null : k;
+      refreshFeedbackForm();
+    });
+    kinds.append(b);
+  }
+  const words = ['Hated it', 'Not much', "It's OK", 'Liked it', 'Loved it!'];
+  for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '★';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', `${i} of 5: ${words[i - 1]}`);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      Sfx.unlock();
+      Sfx.play('click');
+      fbRating = fbRating === i ? null : i;
+      refreshFeedbackForm();
+    });
+    $('fbStars').append(b);
+  }
+  text.addEventListener('input', refreshFeedbackForm);
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      UI.closeFeedback();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg = text.value.trim();
+    if ((!msg && !fbRating) || fbBusy) return;
+    Sfx.unlock();
+    fbBusy = true;
+    fbStatus('');
+    refreshFeedbackForm();
+    void Feedback.send(fbKind, fbRating, msg).then((r) => {
+      fbBusy = false;
+      if (r === 'off') {
+        fbStatus("Feedback isn't set up in this version yet.", 'bad');
+        Sfx.play('deny');
+      } else {
+        text.value = '';
+        fbKind = null;
+        fbRating = null;
+        setText($('fbBack'), 'Done');
+        if (r === 'sent') fbStatus('Thank you! Your message is on its way.', 'good');
+        else fbStatus("No connection right now. It's saved and goes the next time the game is online.", 'warn');
+        Sfx.play('unlock');
+      }
+      refreshFeedbackForm();
+    });
+  });
+  $('fbBack').addEventListener('click', (e) => {
+    e.stopPropagation();
+    Sfx.play('click');
+    UI.closeFeedback();
+  });
+  for (const b of document.querySelectorAll<HTMLElement>('[data-feedback]')) {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      Sfx.unlock();
+      Sfx.play('click');
+      UI.openFeedback();
+    });
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
 }
 
 /** The secret way in: tap the castle on the main menu 7 times in quick succession, then enter the insider code. */
@@ -544,6 +671,7 @@ export const UI = {
     initDiffPickers();
     initJumpPanel(h.jump);
     initInsiderGesture();
+    initFeedback();
   },
 
   refreshMenu(): void {
@@ -675,6 +803,26 @@ export const UI = {
     if (id) UI.closeSoundMenu();
     if (id === 'pause') heroSheet();
     for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== id;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-feedback]')) b.hidden = !Feedback.offered;
+  },
+
+  /** The feedback box, over whatever screen is up (it goes back there when closed). A draft is kept. */
+  openFeedback(): void {
+    if (screen === 'feedback') return;
+    fbFrom = screen;
+    fbStatus('');
+    $('fbRateBox').hidden = !Feedback.asksRating;
+    setText($('fbBack'), 'Back');
+    refreshFeedbackForm();
+    UI.showScreen('feedback');
+    // Not on a phone: the keyboard would cover the choices.
+    if (!matchMedia('(pointer: coarse)').matches) $('fbText').focus();
+  },
+
+  closeFeedback(): void {
+    if (screen !== 'feedback') return;
+    $('fbText').blur();
+    UI.showScreen(fbFrom ?? 'menu');
   },
 
   get screen(): ScreenId | null {
