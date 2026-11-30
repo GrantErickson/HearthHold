@@ -756,13 +756,26 @@ function showView(s: Slot): void {
   v.anim = 0;
   v.fill.scale.z = 0.001;
   refreshFace(s);
-  if (s.ghost && s.stage === 0 && !s.destroyed && !s.ghostMesh) {
-    const gm = new THREE.Mesh(s.ghost.geo(), Mat.ghost);
-    gm.position.set(s.ghost.x, 0.02, s.ghost.z);
-    gm.rotation.y = s.ghost.turn ?? 0;
+  syncGhost(s);
+}
+
+/**
+ * The pale preview of what a pad puts up: there while the pad shows and nothing has been built
+ * on it yet. Kept in step on every refresh, since loading a save (and the March's fall back)
+ * changes what's built without the pad being walked on.
+ */
+function syncGhost(s: Slot): void {
+  const want = !!s.ghost && s.visible && s.stage === 0 && !s.destroyed;
+  if (want && !s.ghostMesh) {
+    const gm = new THREE.Mesh(s.ghost!.geo(), Mat.ghost);
+    gm.position.set(s.ghost!.x, 0.02, s.ghost!.z);
+    gm.rotation.y = s.ghost!.turn ?? 0;
     gm.renderOrder = 4;
     scene.add(gm);
     s.ghostMesh = gm;
+  } else if (!want && s.ghostMesh) {
+    scene.remove(s.ghostMesh);
+    s.ghostMesh = null;
   }
 }
 
@@ -771,10 +784,7 @@ function hideView(s: Slot): void {
     s.view.state = 'out';
     s.view.anim = 0;
   }
-  if (s.ghostMesh) {
-    scene.remove(s.ghostMesh);
-    s.ghostMesh = null;
-  }
+  syncGhost(s);
 }
 
 /** The stage bought by standing on the pad (not by paying), if that's what it shows now. */
@@ -836,7 +846,7 @@ export function refreshPads(silent: boolean): void {
     } else if (!v && s.visible) {
       s.visible = false;
       hideView(s);
-    }
+    } else syncGhost(s);
   }
 }
 
