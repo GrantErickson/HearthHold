@@ -1,4 +1,6 @@
 import { CFG } from './config';
+import { L } from './layout';
+import { Nav } from './nav';
 import { G, actOf, type Phase } from './state';
 import { enemies, soldiers, rangers, workers, Units } from './units';
 import * as St from './structures';
@@ -356,7 +358,6 @@ on('threat', (a) => {
 
 /** What needs the hero most: wards only it can break, thieves, enemies inside the walls, a tunnel about to open. */
 function botGoal(t: number): { x: number; z: number } | null {
-  const W = CFG.map.wallZ;
   let best: Enemy | null = null;
   let bs = -Infinity;
   for (const e of enemies) {
@@ -364,7 +365,7 @@ function botGoal(t: number): { x: number; z: number } | null {
     let s: number;
     if (e.wardHits > 0) s = 100 + (e.isBoss ? 50 : 0);
     else if (e.d.thief) s = 80 + (e.loot > 0 ? 20 : 0);
-    else if (e.z > W + 0.8) s = 60 + (e.d.bomb ? 15 : 0);
+    else if (L.depth(e.x, e.z) > 0.8) s = 60 + (e.d.bomb ? 15 : 0);
     else if (e.vulnT > 0) s = 55;
     else continue;
     s -= Math.hypot(e.x - hero.x, e.z - hero.z) * 0.5;
@@ -381,7 +382,7 @@ function botGoal(t: number): { x: number; z: number } | null {
   if (camp) return { x: camp.x, z: camp.z };
   // Like a player, go out after stragglers once the main push is over.
   const left = enemies.filter((e) => e.hostile);
-  const far = t > 45 && left.length <= 4 && left.length > 0 ? left.find((e) => e.z < W - 3 && e.flyH < 4) : undefined;
+  const far = t > 45 && left.length <= 4 && left.length > 0 ? left.find((e) => L.depth(e.x, e.z) < -3 && e.flyH < 4) : undefined;
   if (far) return { x: far.x, z: far.z };
   return null;
 }
@@ -443,7 +444,7 @@ function fight(step: StepFn): number {
       // ?passive: the old habit of parking behind the wall and letting the defenses work.
       const goal = passive ? null : botGoal(t);
       if (goal) botWalk(goal.x, goal.z, 1.4);
-      else botWalk(0, CFG.map.wallZ + 1.4, 0.3);
+      else botWalk(L.park.x, L.park.z, 0.3);
       for (const a of ABILITIES) if (!blocked(a)) cast(a);
     }
     step(DT);
@@ -538,6 +539,8 @@ export function runAutotest(step: StepFn): void {
     relics: G.relics,
     simMinutes: Math.round(G.time / 6) / 10,
     realMs: Math.round(performance.now() - t0),
+    /** Flow fields built (nav.ts) and the time they took. */
+    nav: Nav.stats(),
     checks,
     errors,
     stuck: stuck.slice(0, 40),
@@ -569,8 +572,8 @@ export function runPreset(step: StepFn, waves: number, fightSecs: number): void 
   if (fightSecs > 0) {
     Waves.startWave();
     stepFor(step, fightSecs, () => {
-      hero.x = 0;
-      hero.z = CFG.map.wallZ + 1.4;
+      hero.x = L.park.x;
+      hero.z = L.park.z;
     });
   }
 }

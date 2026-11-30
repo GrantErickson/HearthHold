@@ -16,7 +16,9 @@ import { Proj } from './projectiles';
 import { hero, popItem, stackTop, maxHp as heroMaxHp } from './hero';
 import { Stat } from './progress';
 import type { Slot } from './pads';
-import { clamp, lerp, aimPoint } from './util';
+import { lerp, aimPoint } from './util';
+import { L, wallSize, type WallSlot } from './layout';
+import { Nav } from './nav';
 
 // ───────────────────────────── Colliders ─────────────────────────────
 
@@ -50,11 +52,13 @@ export function addCollider(id: string, x: number, z: number, hw: number, hd: nu
     const rad = 'r' in s ? s.r : 0;
     heroBlocks.push({ id, x: x + (s.x ?? 0), z: z + (s.z ?? 0), hw: 'r' in s ? rad : s.hw, hd: 'r' in s ? rad : s.hd, rad });
   }
+  Nav.invalidate();
 }
 export function removeCollider(id: string): void {
   for (const list of [colliders, heroBlocks]) {
     for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id) list.splice(i, 1);
   }
+  Nav.invalidate();
 }
 
 /** Overlap smaller than this is touching (a circle just pushed out sits exactly on the edge). */
@@ -149,21 +153,46 @@ export function pushOutHero(e: { x: number; z: number }, r: number): void {
   }
 }
 
+/** Turn a heading mostly sideways, to the side away from the middle of a box in the way. */
+function bend(x: number, z: number, dx: number, dz: number, c: Collider): [number, number] {
+  const lx = -dz;
+  const lz = dx;
+  const side = (c.x - x) * lx + (c.z - z) * lz > 0 ? -1 : 1;
+  const nx = dx * 0.3 + lx * side;
+  const nz = dz * 0.3 + lz * side;
+  const L0 = Math.hypot(nx, nz) || 1;
+  return [nx / L0, nz / L0];
+}
+
 /** Bend a movement direction around a building that is in the way. */
 export function steer(x: number, z: number, dx: number, dz: number, r: number, ignoreId?: string): [number, number] {
   const ax = x + dx * 1.6;
   const az = z + dz * 1.6;
   for (const c of colliders) {
     if (c.id === ignoreId) continue;
-    if (Math.abs(ax - c.x) < c.hw + r && Math.abs(az - c.z) < c.hd + r) {
-      const lx = -dz;
-      const lz = dx;
-      const side = (c.x - x) * lx + (c.z - z) * lz > 0 ? -1 : 1;
-      const nx = dx * 0.3 + lx * side;
-      const nz = dz * 0.3 + lz * side;
-      const L = Math.hypot(nx, nz) || 1;
-      return [nx / L, nz / L];
-    }
+    if (Math.abs(ax - c.x) < c.hw + r && Math.abs(az - c.z) < c.hd + r) return bend(x, z, dx, dz, c);
+  }
+  return [dx, dz];
+}
+
+/**
+ * Bend a heading round a standing wall it walks into, unless that wall (`targetId`) is what it's
+ * going for. A unit making for a gap past the end of a wall would otherwise walk into the end
+ * and be pushed straight back, forever. Off a long wall the bend leads to its nearer end.
+ */
+export function steerWalls(x: number, z: number, dx: number, dz: number, r: number, targetId?: string): [number, number] {
+  const ax = x + dx * 1.6;
+  const az = z + dz * 1.6;
+  const t = targetId ? S.walls.find((w) => w?.id === targetId) : null;
+  for (const w of wallRuns()) {
+    if (t && Math.abs(t.x - w.x) <= w.hw && Math.abs(t.z - w.z) <= w.hd) continue;
+    if (Math.abs(ax - w.x) >= w.hw + r || Math.abs(az - w.z) >= w.hd + r) continue;
+    // Only walking into it, not along its face.
+    const px = Math.max(w.x - w.hw, Math.min(w.x + w.hw, x)) - x;
+    const pz = Math.max(w.z - w.hd, Math.min(w.z + w.hd, z)) - z;
+    const pl = Math.hypot(px, pz);
+    if (pl > 1e-6 && (dx * px + dz * pz) / pl < 0.5) continue;
+    return bend(x, z, dx, dz, w);
   }
   return [dx, dz];
 }
@@ -205,6 +234,8 @@ export class Structure implements Target {
   hw: number;
   hd: number;
   level: number;
+  /** A wall's slot: where it stands, which way it runs, which side is home. */
+  wall: WallSlot | null = null;
 
   constructor(id: string, kind: StructKind, x: number, z: number, hw: number, hd: number, level: number, baseHp: number) {
     this.id = id;
@@ -259,7 +290,8 @@ export class Structure implements Target {
 
 export const S = {
   keep: null as unknown as Structure,
-  walls: new Array<Structure | null>(CFG.map.segCount).fill(null),
+  /** By slot (layout.ts). */
+  walls: new Array<Structure | null>(L.walls.length).fill(null),
   towers: [] as Structure[],
   catapult: null as Structure | null,
   special: [] as Structure[],
@@ -302,28 +334,214 @@ export const traps: Trap[] = [];
 // ───────────────────────────── Wall helpers ─────────────────────────────
 
 const M = CFG.map;
-export const segIndex = (x: number): number => clamp(Math.floor((x - M.segStart) / M.segWidth), 0, M.segCount - 1);
-export const segCenter = (i: number): number => M.segStart + M.segWidth * (i + 0.5);
-export const segAlive = (i: number): boolean => !!S.walls[i]?.alive;
+/** Whether a wall runs along x (else along z). */
+export const runsAlongX = (w: Structure): boolean => w.hw >= w.hd;
 
-/** The living wall segment between two points, if the line crosses the wall. */
+/** The first standing wall the line from (x1, z1) to (x2, z2) crosses (through its middle), if any. */
 export function wallBetween(x1: number, z1: number, x2: number, z2: number): Structure | null {
-  if (z1 < M.wallZ === z2 < M.wallZ) return null;
-  const t = (M.wallZ - z1) / (z2 - z1);
-  const cx = x1 + (x2 - x1) * t;
-  const w = S.walls[segIndex(cx)];
-  return w && w.alive ? w : null;
+  let best: Structure | null = null;
+  let bt = Infinity;
+  for (const w of S.walls) {
+    if (!w || !w.alive) continue;
+    const ax = runsAlongX(w);
+    // Across the wall: p; along it: q.
+    const p1 = ax ? z1 : x1;
+    const p2 = ax ? z2 : x2;
+    const c = ax ? w.z : w.x;
+    if (p1 < c === p2 < c) continue;
+    const t = (c - p1) / (p2 - p1);
+    if (t >= bt) continue;
+    const q = ax ? x1 + (x2 - x1) * t : z1 + (z2 - z1) * t;
+    const mid = ax ? w.x : w.z;
+    const half = ax ? w.hw : w.hd;
+    if (q < mid - half || q > mid + half) continue;
+    bt = t;
+    best = w;
+  }
+  return best;
 }
 
-/** If a neighbouring wall segment is open and close by, return an x inside that gap. */
-export function nearGap(x: number, maxDist: number): number | null {
-  const i = segIndex(x);
-  const minX = M.segStart + i * M.segWidth;
-  const maxX = minX + M.segWidth;
-  if (i > 0 && !segAlive(i - 1) && x - minX < maxDist) return minX - 1.4;
-  if (i < M.segCount - 1 && !segAlive(i + 1) && maxX - x < maxDist) return maxX + 1.4;
+// Wall lines: the slots that stand end to end on one line (layout.ts), so a unit at a wall can
+// tell what's beside the stretch in front of it.
+interface Line {
+  alongX: boolean;
+  /** The line's z (a wall along x) or x. */
+  c: number;
+  /** Its slots, in order along it. */
+  slots: number[];
+}
+const slotAlong = (w: WallSlot): number => (w.alongX ? w.x : w.z);
+const lines: Line[] = [];
+const lineOf: number[] = [];
+L.walls.forEach((w, i) => {
+  const c = w.alongX ? w.z : w.x;
+  let li = lines.findIndex((l) => l.alongX === w.alongX && Math.abs(l.c - c) < 1e-3);
+  if (li < 0) {
+    li = lines.length;
+    lines.push({ alongX: w.alongX, c, slots: [] });
+  }
+  lines[li].slots.push(i);
+  lineOf[i] = li;
+});
+for (const l of lines) l.slots.sort((a, b) => slotAlong(L.walls[a]) - slotAlong(L.walls[b]));
+
+const slotStands = (i: number): boolean => !!S.walls[i]?.alive;
+
+/** How far a point is from a wall's middle line. */
+export function acrossDist(x: number, z: number, w: Structure): number {
+  return runsAlongX(w) ? Math.abs(z - w.z) : Math.abs(x - w.x);
+}
+
+/** On a wall's line, the slot spanning the point (-1: past its ends). */
+function slotFacing(x: number, z: number, w: Structure): number {
+  const line = lines[lineOf[S.walls.indexOf(w)]];
+  const a = line.alongX ? x : z;
+  for (const i of line.slots) {
+    const s = L.walls[i];
+    if (Math.abs(a - slotAlong(s)) <= s.half) return i;
+  }
+  return -1;
+}
+
+/**
+ * Standing in front of an opening in the line of wall w (the stretch right in front is empty
+ * or rubble), a spot just through it toward (ax, az): 2 past the line, inside the opening.
+ */
+export function throughOpening(x: number, z: number, w: Structure, ax: number, az: number): [number, number] | null {
+  const i = slotFacing(x, z, w);
+  if (i < 0 || slotStands(i)) return null;
+  const s = L.walls[i];
+  const c = s.alongX ? s.z : s.x;
+  const a = Math.max(slotAlong(s) - s.half + 0.8, Math.min(slotAlong(s) + s.half - 0.8, s.alongX ? ax : az));
+  const across = c + Math.sign((s.alongX ? az : ax) - c) * 2;
+  return s.alongX ? [a, across] : [across, a];
+}
+
+/**
+ * An opening right beside the stretch of wall in front of the point, if its edge is within
+ * `maxDist`: a spot 1.4 into it, as far from the line as the point is.
+ */
+export function gapBeside(x: number, z: number, w: Structure, maxDist: number): [number, number] | null {
+  const i = slotFacing(x, z, w);
+  if (i < 0) return null;
+  const line = lines[lineOf[i]];
+  const k = line.slots.indexOf(i);
+  const s = L.walls[i];
+  const a = line.alongX ? x : z;
+  const lo = slotAlong(s) - s.half;
+  const hi = slotAlong(s) + s.half;
+  // A neighbour counts only if it starts where this one ends (not the end of the line).
+  const prev = line.slots[k - 1];
+  const next = line.slots[k + 1];
+  const at = (along: number): [number, number] => (line.alongX ? [along, z] : [x, along]);
+  if (prev !== undefined && Math.abs(slotAlong(L.walls[prev]) + L.walls[prev].half - lo) < 1e-3 && !slotStands(prev) && a - lo < maxDist) return at(lo - 1.4);
+  if (next !== undefined && Math.abs(slotAlong(L.walls[next]) - L.walls[next].half - hi) < 1e-3 && !slotStands(next) && hi - a < maxDist) return at(hi + 1.4);
   return null;
 }
+
+/** The standing wall straight in front of a point out on its far side from home (the nearest, if several). */
+export function wallInFront(x: number, z: number): Structure | null {
+  let best: Structure | null = null;
+  let bd = Infinity;
+  for (let i = 0; i < L.walls.length; i++) {
+    const s = L.walls[i];
+    const w = S.walls[i];
+    if (!w || !w.alive) continue;
+    if (Math.abs((s.alongX ? x : z) - slotAlong(s)) > s.half) continue;
+    const across = s.alongX ? z - s.z : x - s.x;
+    if (across * s.inside >= 0 || Math.abs(across) >= bd) continue;
+    bd = Math.abs(across);
+    best = w;
+  }
+  return best;
+}
+
+/** How far a point is from the nearest standing wall (Infinity: none). */
+export function wallDist(x: number, z: number): number {
+  let best = Infinity;
+  for (const w of S.walls) {
+    if (!w || !w.alive) continue;
+    const dx = Math.max(0, Math.abs(x - w.x) - w.hw);
+    const dz = Math.max(0, Math.abs(z - w.z) - w.hd);
+    best = Math.min(best, Math.hypot(dx, dz));
+  }
+  return best;
+}
+
+/** A run of standing walls end to end along one line, with one home side. */
+interface Run extends Collider {
+  alongX: boolean;
+  inside: number;
+}
+let runs: Run[] = [];
+let runsDirty = true;
+
+/**
+ * Standing walls joined into runs. Units bump into the runs, not the segments: where two
+ * segments meet there's no seam to snag on (pushed out of one, straight into the next).
+ */
+function wallRuns(): Run[] {
+  if (!runsDirty) return runs;
+  runsDirty = false;
+  const parts: Run[] = [];
+  for (const w of S.walls) {
+    if (!w || !w.alive || !w.wall) continue;
+    parts.push({ id: w.id, x: w.x, z: w.z, hw: w.hw, hd: w.hd, alongX: w.wall.alongX, inside: w.wall.inside });
+  }
+  // Same line and home side, sorted along it; then merge the ones that touch.
+  const lineOf = (r: Run): number => (r.alongX ? r.z : r.x);
+  const pos = (r: Run): number => (r.alongX ? r.x : r.z);
+  parts.sort((a, b) => Number(a.alongX) - Number(b.alongX) || lineOf(a) - lineOf(b) || a.inside - b.inside || pos(a) - pos(b));
+  runs = [];
+  for (const p of parts) {
+    const last = runs[runs.length - 1];
+    if (last && last.alongX === p.alongX && Math.abs(lineOf(last) - lineOf(p)) < 1e-3 && last.inside === p.inside) {
+      const lo = Math.min(pos(last) - (last.alongX ? last.hw : last.hd), pos(p) - (p.alongX ? p.hw : p.hd));
+      const hiL = pos(last) + (last.alongX ? last.hw : last.hd);
+      const loP = pos(p) - (p.alongX ? p.hw : p.hd);
+      if (loP <= hiL + 1e-3) {
+        const hi = Math.max(hiL, pos(p) + (p.alongX ? p.hw : p.hd));
+        if (last.alongX) {
+          last.x = (lo + hi) / 2;
+          last.hw = (hi - lo) / 2;
+        } else {
+          last.z = (lo + hi) / 2;
+          last.hd = (hi - lo) / 2;
+        }
+        continue;
+      }
+    }
+    runs.push({ ...p });
+  }
+  return runs;
+}
+
+/** A wall went up or came down. */
+function wallsChanged(): void {
+  runsDirty = true;
+}
+
+/** Push a circle out of every standing wall (enemies: walls stop them). */
+export function pushOutWalls(e: { x: number; z: number }, r: number): void {
+  for (const w of wallRuns()) resolve(e, r, w, 0);
+}
+
+/**
+ * The garrison stays on the home side of a standing wall: a unit that was there (at px, pz)
+ * is held to it. One that is outside may cross on the way home (it hops over).
+ */
+export function keepInside(e: { x: number; z: number }, r: number, px: number, pz: number): void {
+  for (const w of wallRuns()) {
+    if (!overlaps(e.x, e.z, r, w, 0)) continue;
+    const side = w.alongX ? pz - w.z : px - w.x;
+    if (side * w.inside <= 0) continue;
+    if (w.alongX) e.z = w.z + w.inside * (w.hd + r);
+    else e.x = w.x + w.inside * (w.hw + r);
+  }
+}
+
+/** The turn a wall's model needs (they're drawn running along x). */
+export const wallTurn = (w: WallSlot): number => (w.alongX ? 0 : Math.PI / 2);
 
 // ───────────────────────────── Building ─────────────────────────────
 
@@ -392,6 +610,15 @@ export function initBase(): void {
   market.pileMesh = im;
 
   on('statsChanged', refreshAllHp);
+  Nav.bind({
+    minX: M.minX,
+    maxX: M.maxX,
+    minZ: M.minZ,
+    maxZ: M.maxZ,
+    blocks: () => colliders,
+    goal: (g) =>
+      g === 'exit' ? { northOf: M.spawnZ + 1 } : g === 'market' ? { box: { x: market.coin.x, z: market.coin.z, hw: 0.5, hd: 0.5 } } : { box: S.keep },
+  });
 }
 
 function refreshAllHp(): void {
@@ -404,7 +631,10 @@ export function buildWall(i: number, lv: number, slot: Slot): void {
   let w = S.walls[i];
   const hp = CFG.wall.hp[lv - 1];
   if (!w) {
-    w = new Structure('wall' + i, 'wall', segCenter(i), M.wallZ, M.segWidth / 2, M.wallHalf, lv, hp);
+    const ws = L.walls[i];
+    const { hw, hd } = wallSize(ws);
+    w = new Structure('wall' + i, 'wall', ws.x, ws.z, hw, hd, lv, hp);
+    w.wall = ws;
     S.walls[i] = w;
   }
   w.slot = slot;
@@ -413,7 +643,9 @@ export function buildWall(i: number, lv: number, slot: Slot): void {
   w.setBase(hp);
   w.alive = true;
   setMesh(w, makeMesh(wallGeo(lv)), !G.autotest);
+  w.mesh!.rotation.y = wallTurn(w.wall!);
   G.flags.firstWall = true;
+  wallsChanged();
 }
 
 export function buildTower(slot: Slot, x: number, z: number, lv: number): void {
@@ -614,7 +846,10 @@ export function ruin(s: Structure): void {
   s.bar.hide();
   const geo = s.kind === 'wall' ? wallRubbleGeo(s.level) : towerRubbleGeo();
   setMesh(s, makeMesh(geo, false), false);
-  if (s.kind !== 'wall') removeCollider(s.id);
+  if (s.wall) {
+    s.mesh!.rotation.y = wallTurn(s.wall);
+    wallsChanged();
+  } else removeCollider(s.id);
   if (s.slot) s.slot.destroyed = true;
 }
 
@@ -623,11 +858,17 @@ function destroyStructure(s: Structure): void {
   burst(s.x, 1.5, s.z, 0x7a5232, 10, { speed: 5, up: 5, size: 0.22, life: 0.9 });
   // A big cartoon dust cloud as it collapses.
   const span = s.kind === 'wall' ? 4.2 : Math.max(1.2, s.hw);
+  // Along the wall (a wall running along z puffs along z).
+  const ax = s.kind !== 'wall' || runsAlongX(s);
   for (let i = 0; i < (s.kind === 'wall' ? 4 : 1); i++) {
-    const px = s.kind === 'wall' ? s.x - span + (i + 0.5) * (span * 2) / 4 : s.x;
-    puff(px, 0.6, s.z, 0xd8ccb8, { n: 6, spread: s.kind === 'wall' ? 1.1 : span * 0.7, size: 0.6, life: 1.1, up: 1.6, out: 2.2, grow: 0.7 });
+    const o = s.kind === 'wall' ? -span + (i + 0.5) * (span * 2) / 4 : 0;
+    puff(s.x + (ax ? o : 0), 0.6, s.z + (ax ? 0 : o), 0xd8ccb8, { n: 6, spread: s.kind === 'wall' ? 1.1 : span * 0.7, size: 0.6, life: 1.1, up: 1.6, out: 2.2, grow: 0.7 });
   }
-  for (let i = 0; i < 3; i++) spark(s.x + (Math.random() - 0.5) * span * 2, 1.5 + Math.random() * 2, s.z + (Math.random() - 0.5) * 2, 0xfff0c0, 1.1, 0.3);
+  for (let i = 0; i < 3; i++) {
+    const a = (Math.random() - 0.5) * span * 2;
+    const b = (Math.random() - 0.5) * 2;
+    spark(s.x + (ax ? a : b), 1.5 + Math.random() * 2, s.z + (ax ? b : a), 0xfff0c0, 1.1, 0.3);
+  }
   shakeAt(s.x, s.z, 0.3, 0.75);
   Sfx.at('crumble', s.x, s.z, 1.2);
   scorch(s.x, s.z, s.kind === 'wall' ? 7 : Math.max(3, s.hw * 3), 0.35, 12);
@@ -853,7 +1094,7 @@ function counterTarget(x: number, z: number, range: number, minRange: number): E
     if (dd.siege || dd.lob) sc += 1000;
     else if (dd.ranged) sc += 400;
     if (e.isBoss || e.champion) sc += 250;
-    sc += Math.max(0, CFG.map.wallZ - 4 - e.z) * 6;
+    sc += Math.max(0, -L.depth(e.x, e.z) - 4) * 6;
     sc += Math.min(200, e.hp / 60);
     if (sc > bs) {
       bs = sc;

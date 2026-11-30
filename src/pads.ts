@@ -14,6 +14,7 @@ import { burst, fly, text, puff, spark } from './fx';
 import { Sfx } from './audio';
 import { emit } from './events';
 import { easeOutBack } from './util';
+import { L, EXTRA_WALLS_FROM, wallPoint, wallSize } from './layout';
 
 export interface Req {
   /** Waves cleared. */
@@ -52,7 +53,8 @@ export interface Slot {
   stages: Stage[];
   /** Slot ids that must be built before any stage shows. */
   needs?: string[];
-  ghost?: { geo: () => THREE.BufferGeometry; x: number; z: number; hw: number; hd: number };
+  /** Preview of what the pad builds (`turn`: its rotation about the vertical). */
+  ghost?: { geo: () => THREE.BufferGeometry; x: number; z: number; hw: number; hd: number; turn?: number };
   rebuild?: (s: Slot) => void;
   /** Temporary pads (merchant) are not saved. */
   temp?: boolean;
@@ -94,15 +96,17 @@ const TRAP_Z = WZ - 7;
 const keepReq = (k: number[]): Req[] => k.map((v) => (v <= 1 ? {} : { keep: v }));
 
 function wallSlot(i: number, req0: Req): void {
-  const x = St.segCenter(i);
+  const w = L.walls[i];
   const mk = (lv: number) => (s: Slot) => St.buildWall(i, lv, s);
   const hp = CFG.wall.hp;
   const n = CFG.wall.names;
+  const size = wallSize(w);
   def({
     id: 'wall' + i,
     group: 'Walls',
-    pad: { x, z: WZ + 2.0 },
-    ghost: { geo: () => wallGeo(1), x, z: WZ, hw: 5, hd: 0.7 },
+    // On the home side, 2 units back.
+    pad: wallPoint(w, 0, 2.0),
+    ghost: { geo: () => wallGeo(1), x: w.x, z: w.z, hw: size.hw + (w.alongX ? 0 : 0.1), hd: size.hd + (w.alongX ? 0.1 : 0), turn: St.wallTurn(w) },
     stages: [
       { name: n[0], icon: '🪵', cost: 25, req: req0, desc: 'Blocks raiders', buy: mk(1) },
       { name: n[1], icon: '🧱', cost: 80, req: { keep: 2 }, desc: `Wall HP ${hp[0]} → ${hp[1]}`, buy: mk(2) },
@@ -226,6 +230,8 @@ export function initSlots(): void {
   wallSlot(4, { wave: 1 });
   wallSlot(0, { wave: 3 });
   wallSlot(5, { wave: 3 });
+  // A test layout's extra walls (?walls=outer, ?walls=ring).
+  for (let i = EXTRA_WALLS_FROM; i < L.walls.length; i++) wallSlot(i, { wave: 2 });
 
   towerSlot('tower2', -9, 50, { flag: 'firstWall' });
   towerSlot('tower3', 9, 50, { flag: 'firstWall' });
@@ -712,6 +718,7 @@ function showView(s: Slot): void {
   if (s.ghost && s.stage === 0 && !s.destroyed && !s.ghostMesh) {
     const gm = new THREE.Mesh(s.ghost.geo(), Mat.ghost);
     gm.position.set(s.ghost.x, 0.02, s.ghost.z);
+    gm.rotation.y = s.ghost.turn ?? 0;
     gm.renderOrder = 4;
     scene.add(gm);
     s.ghostMesh = gm;

@@ -39,6 +39,27 @@ no accounts.** Progress is stored only in the player's browser.
   (`src/post.ts`) draws ink outlines from depth discontinuities and blooms
   anything brighter than white (magic, fire, sparks, lit windows). Touch devices
   skip the bloom. `?nopost` turns post-processing off.
+- **Walls and the way enemies find** (`src/layout.ts`, `src/nav.ts`): walls
+  stand in slots anywhere on the map, running along x or along z, each knowing
+  which side is home; the garrison's posts belong to walls. Classic is one line
+  of six at z −20. An enemy with a standing wall on the straight way to its
+  target walks at the nearest stretch of it and batters it where they meet
+  (archers shoot it from bow range); right in front of an opening it walks
+  straight through, and it takes a gap beside the stretch in front only if it's
+  within 3.5 (brutes, rams and bosses never do). Wall scalers and thieves climb
+  over, across walls running either way. Rams and sappers go for the wall
+  straight in front, trebuchets for the stretch on the way to the keep. Anyone
+  heading past the end of a standing wall steers round it. With no wall in
+  between, Classic enemies walk straight at their target and slide round what
+  they bump into: its village was balanced that way. A layout can have them
+  follow flow fields instead (`?paths=field` tries it in Classic): second-order
+  fast marching on a 1-unit grid toward the keep, the market or the north edge,
+  so the way is straight on open ground, bends smoothly round buildings and
+  never boxes anyone into a corner. The fields are rebuilt only when a building
+  goes up or comes down (about 120 times in a 100-wave game, a millisecond
+  each). Finding the clean way round every building makes enemies far deadlier:
+  wave 95 with the hero standing by was lost eight times in ten with field
+  paths, against two in eleven without.
 - One shared shader extension (injected into `MeshLambertMaterial`) adds:
   wind sway for trees and grass, act seasons (autumn/grey/winter tints on leafy
   colours), snow on upward faces, self-lit glow (torches, crystals, runes, eyes)
@@ -411,6 +432,14 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
   Act I), with three or four camps standing from Act III on, 56k to 142k coins
   stolen and the walls going down in the last waves. Its only razed camps are
   the ones its meteor reaches from the wall.
+- `?walls=outer` plays with a second line of six walls out on the field
+  (z −33, pads from wave 2), to test defence in depth; `?walls=ring` adds a pen
+  of three walls on the north-east field whose sides run along z (walls both
+  ways round: battered, climbed and rebuilt); `?paths=field` has enemies follow
+  flow fields (§2). All three work with the autotest, which won with each. Out there the outer line is beyond tower range, so archers and shamans
+  can besiege a strong, repaired wall forever (the generous bot stalled once at
+  wave 32): a wall needs defenders within reach. The autotest report also
+  counts the flow fields built (`nav`).
 - `&diff=N` plays difficulty N (also outside the bot), `&rich=X` multiplies the
   bot's income (a stand-in for a player who runs the economy better) and
   `&tune=hp:1.2,coins:0.8` overrides that level's numbers for the run. The

@@ -113,6 +113,8 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 | `src/main.ts`                                    | Boot, game loop (sub-stepped for game speed), camera, keys                |
 | `src/hero.ts` / `src/units.ts`                   | Hero; enemies, soldiers, rangers and workers                              |
 | `src/structures.ts`                              | Keep, walls, towers, special towers, traps, market economy, collisions    |
+| `src/layout.ts`                                  | Where walls stand (slots anywhere, either way round) and the garrison's posts |
+| `src/nav.ts`                                     | Flow fields: how enemies can find their way round buildings               |
 | `src/projectiles.ts`                             | Arrows, magic bolts, boulders, ballista bolts, fireballs, meteors         |
 | `src/world.ts`                                   | Ground, grass, scenery, trees / rocks / gold / crystals                   |
 | `src/env.ts`                                     | Lighting, day/night, act palettes, seasons and weather                    |
@@ -138,7 +140,10 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
   stolen, wards raised and hero deaths. Add `&passive` to keep the bot's hero
   parked behind the wall instead of answering threats, `&diff=1`…`5` to play a
   difficulty, `&rich=2` to double the bot's income, or `&tune=hp:1.2,coins:0.8`
-  to try other numbers for that difficulty.
+  to try other numbers for that difficulty. Add `&walls=outer` (or open
+  `/?walls=outer`) for a second line of walls out on the field, `&walls=ring`
+  for a pen of walls running both ways, or `&paths=field` to have enemies find
+  their way by flow fields.
 - **Skip ahead to a later wave:** on the dev server, the main menu has a
   *Skip ahead* panel. Pick a wave (or an act / boss shortcut), a starting base
   and optional god mode. You can also link straight to it, e.g.

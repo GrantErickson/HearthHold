@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CFG } from './config';
+import { L } from './layout';
 import { G, actOf, type EnemyType } from './state';
 import { enemies, Units, type Enemy } from './units';
 import { camps, type Camp } from './camps';
@@ -20,8 +20,6 @@ import { Diff } from './difficulty';
  *  - alarms (breaches, enemies inside, thieves) and off-screen threat arrows.
  */
 
-const MAP = CFG.map;
-const W = MAP.wallZ;
 /** Seconds of rumbling before a tunnel breaks open. */
 export const TUNNEL_WARN = 3.4;
 
@@ -192,8 +190,9 @@ function updateDanger(dt: number): void {
   let boss = false;
   for (const e of enemies) {
     if (!e.alive) continue;
-    if (e.z > W + 0.8 || e.climbT > 0) inside++;
-    const p = clamp((e.z - MAP.spawnZ) / (W - MAP.spawnZ), 0, 1);
+    const depth = L.depth(e.x, e.z);
+    if (depth > 0.8 || e.climbT > 0) inside++;
+    const p = clamp(1 + depth / L.approach, 0, 1);
     prox += p * p * (e.isBoss ? 6 : 1);
     if (e.isBoss) boss = true;
   }
@@ -313,7 +312,7 @@ function collect(): Marker[] {
     if (e.d.thief) out.push({ x: e.x, z: e.z, y: 1, icon: '💰', cls: e.loot > 0 ? 'loot' : 'thief' });
     else if (e.wardHits > 0) out.push({ x: e.x, z: e.z, y: 1.5 * e.scale, icon: '🔮', cls: 'ward' });
     else if (e.isBoss) out.push({ x: e.x, z: e.z, y: 2 * e.scale, icon: '👑', cls: 'boss' });
-    else if (e.z > W + 0.8 && insideN < 3) {
+    else if (L.depth(e.x, e.z) > 0.8 && insideN < 3) {
       insideN++;
       out.push({ x: e.x, z: e.z, y: 1, icon: '⚔️', cls: 'inside' });
     }

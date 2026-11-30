@@ -16,9 +16,10 @@ import { emit } from './events';
 import { aimPoint, angleLerp, clamp, surfDist } from './util';
 import { CampFx, campNear, type Camp } from './camps';
 import { Diff } from './difficulty';
+import { L, wallPoint, outFacing, type PostDef } from './layout';
+import { Nav, type Goal } from './nav';
 
 const MAP = CFG.map;
-const W = MAP.wallZ;
 /** Enemy damage for a wave at the current difficulty. */
 const foeDmg = (w: number): number => dmgScale(w) * Diff.now(w).dmg;
 const PHYSICAL = new Set<DamageKind>(['melee', 'arrow', 'splash', 'pierce']);
@@ -202,12 +203,13 @@ export class Enemy implements Target {
   kz = 0;
   /** Blown into the air by the blow that killed it. */
   launch: { vx: number; vy: number; vz: number; y: number; spin: number } | null = null;
-  /** Wall climbing (seconds left, total, from/to z, height). */
+  /** Wall climbing: seconds left, total, height, and across which axis from where to where. */
   climbT = 0;
   climbDur = 1;
-  climbZ0 = 0;
-  climbZ1 = 0;
   climbH = 3;
+  climbAlongZ = true;
+  climb0 = 0;
+  climb1 = 0;
   /** Rising out of a tunnel. */
   emergeT = 0;
   /** Thieves: coins carried, and whether they're running for it. */
@@ -580,13 +582,21 @@ export class Enemy implements Target {
   }
 
   private siegeTarget(): Target {
-    if (this.z < W) {
-      const col = this.type === 'trebuchet' ? clamp(this.x, -14, 14) : this.x;
-      const seg = St.S.walls[St.segIndex(col)];
-      if (seg && seg.alive) return seg;
+    if (L.depth(this.x, this.z) < 0) {
+      // Out on the field: the wall straight in front. Trebuchets lob at the stretch on the way to the keep.
+      const seg = this.type === 'trebuchet' ? St.wallBetween(this.x, this.z, ...aimPoint(this.x, this.z, St.S.keep)) : St.wallInFront(this.x, this.z);
+      if (seg) return seg;
     }
     if (this.d.lob) return St.nearestStructure(this.x, this.z, 80, true) ?? St.S.keep;
     return St.nearestStructure(this.x, this.z, 10, false) ?? St.S.keep;
+  }
+
+  /** Where a far target is found by following a flow field, rather than in a straight line. */
+  private fieldGoal(tgt: Target): Goal | null {
+    if (this.routed || (this.d.thief && this.fleeing)) return 'exit';
+    if (this.d.thief) return Math.hypot(tgt.x - this.x, tgt.z - this.z) > 2 ? 'market' : null;
+    if (tgt === St.S.keep) return surfDist(this.x, this.z, this.r, tgt) > 2.5 ? 'keep' : null;
+    return null;
   }
 
   private abilities(dt: number): void {
@@ -692,10 +702,11 @@ export class Enemy implements Target {
         } else this.lobT = 0.6;
       }
     }
-    if (d.charge && this.z < W - 2) {
+    const out = -L.depth(this.x, this.z);
+    if (d.charge && out > 2) {
       this.chargeCd -= dt;
       if (this.chargeT > 0) this.chargeT -= dt;
-      else if (this.chargeCd <= 0 && W - this.z < 12) {
+      else if (this.chargeCd <= 0 && out < 12) {
         this.chargeT = 2;
         this.chargeCd = 9;
         text(this.x, 4.5, this.z, 'CHARGE!', 'red', 1.2);
@@ -825,7 +836,10 @@ export class Enemy implements Target {
       this.kz *= f;
       if (Math.abs(this.kx) + Math.abs(this.kz) < 0.05) this.kx = this.kz = 0;
       this.x = clamp(this.x, MAP.minX, MAP.maxX);
-      if (!this.flying && !d.ethereal) St.pushOut(this, this.r);
+      if (!this.flying && !d.ethereal) {
+        St.pushOutWalls(this, this.r);
+        St.pushOut(this, this.r);
+      }
     }
     if (this.stunT > 0) {
       this.stunT -= dt;
@@ -853,42 +867,40 @@ export class Enemy implements Target {
 
     let tgt: Target = this.target ?? St.S.keep;
     let moveTo: [number, number] | null = null;
+    /** Heading from a flow field (null: straight at the target). */
+    let head: { x: number; z: number } | null = null;
     const passWalls = this.flying || !!d.ethereal;
-    if (this.z < W && !passWalls) {
-      const near = W - this.z < 3;
-      const here = St.S.walls[St.segIndex(this.x)];
+    if (!passWalls && !this.guard) {
       const [ax, az] = aimPoint(this.x, this.z, tgt);
-      if (near && !(here && here.alive) && az > W) {
-        // In front of an opening: walk straight through it.
-        const i = St.segIndex(this.x);
-        const minX = MAP.segStart + i * MAP.segWidth;
-        moveTo = [clamp(ax, minX + 0.8, minX + MAP.segWidth - 0.8), W + 2];
-      } else {
-        const seg = St.wallBetween(this.x, this.z, ax, az);
-        if (seg && !(d.ranged && surfDist(this.x, this.z, this.r, tgt) <= d.range)) {
+      const seg = St.wallBetween(this.x, this.z, ax, az);
+      if (seg) {
+        // A standing wall on the straight way to the target: walk at it and batter it where they
+        // meet it (archers shoot it from bow range), unless an opening is right there.
+        const near = St.acrossDist(this.x, this.z, seg) < 3;
+        const through = near ? St.throughOpening(this.x, this.z, seg, ax, az) : null;
+        if (through) {
+          // In front of an opening: walk straight through it.
+          moveTo = through;
+        } else if (!(d.ranged && surfDist(this.x, this.z, this.r, tgt) <= d.range)) {
           if (d.climber) {
             // Grappling hook: up and over instead of battering.
-            if (W - this.z < MAP.wallHalf + this.r + 0.4) {
-              this.startClimb(1);
+            if (surfDist(this.x, this.z, this.r, seg) < 0.4) {
+              this.startClimb(seg);
               return;
             }
-            moveTo = [this.x, W - MAP.wallHalf - this.r];
+            moveTo = aimPoint(this.x, this.z, seg);
           } else {
-            const gap = !d.noGap && near ? St.nearGap(this.x, 3.5) : null;
-            if (gap !== null) moveTo = [gap, this.z];
+            const gap = !d.noGap && near ? St.gapBeside(this.x, this.z, seg, 3.5) : null;
+            if (gap) moveTo = gap;
             else tgt = seg;
           }
         }
-      }
-    } else if (d.climber && !passWalls) {
-      // Heading back out (thieves with their loot): over the wall again.
-      const [ax, az] = aimPoint(this.x, this.z, tgt);
-      if (az < W && St.wallBetween(this.x, this.z, ax, az)) {
-        if (this.z - W < MAP.wallHalf + this.r + 0.4) {
-          this.startClimb(-1);
-          return;
-        }
-        moveTo = [this.x, W + MAP.wallHalf + this.r];
+      } else if (L.fieldPaths) {
+        // No wall in between: a far goal (the keep, the market, the way out) is found by
+        // following its field, round the buildings.
+        const goal = this.fieldGoal(tgt);
+        const h = goal ? Nav.dir(this.x, this.z, goal) : null;
+        if (h) head = { x: h.x, z: h.z };
       }
     }
 
@@ -908,13 +920,16 @@ export class Enemy implements Target {
       this.moveToward(moveTo[0], moveTo[1], dt);
     } else if (this.routed) {
       // Running for it (archers too: don't stop at bow range from the escape point).
-      this.moveToward(tgt.x, tgt.z, dt);
+      if (head) this.walk(head.x, head.z, dt);
+      else this.moveToward(tgt.x, tgt.z, dt);
     } else if (this.guard && tgt === this.guard) {
       if (Math.hypot(tgt.x - this.x, tgt.z - this.z) > 0.6) this.moveToward(tgt.x, tgt.z, dt);
       else this.facing = angleLerp(this.facing, 0, Math.min(1, dt * 4));
     } else if (surfDist(this.x, this.z, this.r, tgt) <= reach) {
       if (d.thief) this.steal();
       else this.attack(tgt);
+    } else if (head) {
+      this.walk(head.x, head.z, dt);
     } else {
       const [ax, az] = aimPoint(this.x, this.z, tgt);
       this.moveToward(ax, az, dt, structId(tgt));
@@ -940,13 +955,19 @@ export class Enemy implements Target {
     this.bar.set(this.hp / this.maxHp, this.x, 2.2 * Math.min(this.scale, 2.6) + 0.25 + this.flyH + (this.d.model === 'mammoth' ? 3.5 : 0), this.z, this.isBoss || this.hp < this.maxHp || this.shieldHp > 0, this.shieldHp / this.shieldMax);
   }
 
-  private startClimb(dir: 1 | -1): void {
-    const seg = St.S.walls[St.segIndex(this.x)];
+  /** Up and over a wall, to its far side. */
+  private startClimb(w: St.Structure): void {
     this.climbDur = this.climbT = CLIMB_TIME[this.type] ?? 1.4;
-    this.climbZ0 = this.z;
-    this.climbZ1 = W + dir * (MAP.wallHalf + this.r + 0.3);
-    this.climbH = 2 + (seg?.level ?? 1) * 0.3;
-    this.facing = dir > 0 ? 0 : Math.PI;
+    // Across the wall: z for a wall running along x, x for one running along z.
+    const alongX = St.runsAlongX(w);
+    this.climbAlongZ = alongX;
+    const from = alongX ? this.z : this.x;
+    const mid = alongX ? w.z : w.x;
+    const dir = from < mid ? 1 : -1;
+    this.climb0 = from;
+    this.climb1 = mid + dir * ((alongX ? w.hd : w.hw) + this.r + 0.3);
+    this.climbH = 2 + w.level * 0.3;
+    this.facing = alongX ? (dir > 0 ? 0 : Math.PI) : dir * (Math.PI / 2);
     this.kx = this.kz = 0;
     Sfx.at('grapple', this.x, this.z, 0.7);
   }
@@ -957,14 +978,17 @@ export class Enemy implements Target {
     const up = Math.min(1, k / 0.5);
     const down = k > 0.68 ? (k - 0.68) / 0.32 : 0;
     const y = this.climbH * (k < 0.68 ? 1 - (1 - up) * (1 - up) : 1 - down * down);
-    const zf = k < 0.42 ? 0 : k > 0.72 ? 1 : (k - 0.42) / 0.3;
-    this.z = this.climbZ0 + (this.climbZ1 - this.climbZ0) * zf;
+    const f = k < 0.42 ? 0 : k > 0.72 ? 1 : (k - 0.42) / 0.3;
+    const c = this.climb0 + (this.climb1 - this.climb0) * f;
+    if (this.climbAlongZ) this.z = c;
+    else this.x = c;
     const g = this.m.group;
     g.position.set(this.x, y, this.z);
     g.rotation.y = this.facing;
     this.m.anim(dt, true, 5, 1);
     if (this.climbT <= 0) {
-      this.z = this.climbZ1;
+      if (this.climbAlongZ) this.z = this.climb1;
+      else this.x = this.climb1;
       g.position.y = 0;
       dust(this.x, this.z, 0.6);
       this.retargetT = 0;
@@ -1011,24 +1035,35 @@ export class Enemy implements Target {
   private moveToward(tx: number, tz: number, dt: number, ignoreId?: string): void {
     let dx = tx - this.x;
     let dz = tz - this.z;
-    const L = Math.hypot(dx, dz);
-    if (L < 0.02) return;
-    dx /= L;
-    dz /= L;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.02) return;
+    dx /= len;
+    dz /= len;
     const ghost = this.flying || !!this.d.ethereal;
-    if (!ghost) [dx, dz] = St.steer(this.x, this.z, dx, dz, this.r, ignoreId);
-    const step = Math.min(L, this.curSpeed() * dt);
-    const oz = this.z;
-    this.x += dx * step;
-    this.z += dz * step;
+    if (!ghost) {
+      [dx, dz] = St.steer(this.x, this.z, dx, dz, this.r, ignoreId);
+      [dx, dz] = St.steerWalls(this.x, this.z, dx, dz, this.r, ignoreId);
+    }
+    this.step(dx, dz, Math.min(len, this.curSpeed() * dt), ghost, dt);
+  }
+
+  /** Walk along a heading from a flow field (it already leads round buildings, not walls). */
+  private walk(dx: number, dz: number, dt: number): void {
+    [dx, dz] = St.steerWalls(this.x, this.z, dx, dz, this.r);
+    this.step(dx, dz, this.curSpeed() * dt, false, dt);
+  }
+
+  private step(dx: number, dz: number, dist: number, ghost: boolean, dt: number): void {
+    this.x += dx * dist;
+    this.z += dz * dist;
     this.vx = dx * this.curSpeed();
     this.vz = dz * this.curSpeed();
-    if (!ghost) {
-      const stopZ = W - MAP.wallHalf - this.r;
-      if (oz <= stopZ + 0.01 && this.z > stopZ && St.segAlive(St.segIndex(this.x))) this.z = stopZ;
-    }
     this.x = clamp(this.x, MAP.minX, MAP.maxX);
-    if (!ghost) St.pushOut(this, this.r);
+    if (!ghost) {
+      // Standing walls stop them (they batter or climb), and so do buildings.
+      St.pushOutWalls(this, this.r);
+      St.pushOut(this, this.r);
+    }
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 10));
     this.moving = true;
   }
@@ -1154,21 +1189,45 @@ function summonAround(e: Enemy, type: EnemyType, n: number): void {
 
 // ───────────────────────────── Soldiers & rangers ─────────────────────────────
 
-const POSTS = [-3, 3, -9, 9, -15, 15, -21, 21, -27, 27, -6, 6].map((x) => ({ x, z: W + 1.05 }));
+/** A garrison post by a wall (layout.ts), with the spots an archer uses there. */
+interface Post {
+  x: number;
+  z: number;
+  /** The wall's slot. */
+  wall: number;
+  /** Facing out over the wall. */
+  face: number;
+  /** On top of the wall (archers, on stone), at the foot of its ladder, and where one lands knocked off it. */
+  walk: { x: number; z: number };
+  foot: { x: number; z: number };
+  fall: { x: number; z: number };
+}
+function makePost(p: PostDef, inward: number): Post {
+  const w = L.walls[p.wall];
+  return {
+    ...wallPoint(w, p.along, inward), wall: p.wall, face: outFacing(w),
+    walk: wallPoint(w, p.along, 0.3), foot: wallPoint(w, p.along, 1.25), fall: wallPoint(w, p.along, 1.6),
+  };
+}
+const POSTS = L.soldierPosts.map((p) => makePost(p, 1.05));
 /** Archers' places along the wall walk (or behind a palisade, which has none). */
-const RANGER_POSTS = [-3, 3, -8, 8, -14, 14].map((x) => ({ x, z: W + 2.4 }));
-/** Where archers stand on top of a stone wall. */
-const WALK_Z = W + 0.3;
+const RANGER_POSTS = L.rangerPosts.map((p) => makePost(p, 2.4));
 
 /** How high a unit is lifted while it's crossing a standing wall (it hops over). */
 function hopY(x: number, z: number, r: number): number {
-  const band = MAP.wallHalf + r * 0.5 + 0.1;
-  const d = Math.abs(z - W);
-  if (d >= band) return 0;
-  const seg = St.S.walls[St.segIndex(x)];
-  if (!seg || !seg.alive) return 0;
-  const H = seg.level >= 2 ? wallTopY(seg.level) : 2.4;
-  return H * Math.min(1, (1 - d / band) * 1.8);
+  let y = 0;
+  for (const w of St.S.walls) {
+    if (!w || !w.alive) continue;
+    const ax = St.runsAlongX(w);
+    // Distance across the wall's middle, and along it from its centre.
+    const d = ax ? Math.abs(z - w.z) : Math.abs(x - w.x);
+    const a = ax ? Math.abs(x - w.x) : Math.abs(z - w.z);
+    const band = (ax ? w.hd : w.hw) + r * 0.5 + 0.1;
+    if (d >= band || a > (ax ? w.hw : w.hd)) continue;
+    const H = w.level >= 2 ? wallTopY(w.level) : 2.4;
+    y = Math.max(y, H * Math.min(1, (1 - d / band) * 1.8));
+  }
+  return y;
 }
 export { hopY as wallHop };
 
@@ -1181,15 +1240,16 @@ export const Sally = { active: false, cool: 0 };
 function updateSally(dt: number): void {
   if (Sally.cool > 0) Sally.cool -= dt;
   const inGame = G.phase === 'wave' || G.phase === 'build';
+  const depth = L.depth(hero.x, hero.z);
   if (!Sally.active) {
-    if (inGame && hero.alive && hero.z < W - 1.6) {
+    if (inGame && hero.alive && depth < -1.6) {
       Sally.active = true;
       if (soldiers.some((s) => s.alive) && Sally.cool <= 0) {
         Sally.cool = 14;
         emit('threat', { kind: 'sally' });
       }
     }
-  } else if (!inGame || !hero.alive || hero.z > W + 0.8) Sally.active = false;
+  } else if (!inGame || !hero.alive || depth > 0.8) Sally.active = false;
 }
 
 export class Soldier implements Target {
@@ -1208,7 +1268,7 @@ export class Soldier implements Target {
   hp = 1;
   maxHp = 1;
   dmg = 1;
-  post: { x: number; z: number };
+  post: Post;
   /** Place in the escort ring while following the hero. */
   slot = 0;
   target: Enemy | Camp | null = null;
@@ -1225,7 +1285,7 @@ export class Soldier implements Target {
   m: UnitModel;
   bar: Bar;
 
-  constructor(post: { x: number; z: number }, ranged: boolean) {
+  constructor(post: Post, ranged: boolean) {
     this.post = post;
     this.ranged = ranged;
     this.r = ranged ? CFG.ranger.r : CFG.soldier.r;
@@ -1278,9 +1338,10 @@ export class Soldier implements Target {
 
   /** An archer's spot: up on a stone wall, or on the ground behind a palisade or a gap. */
   private stand(): { x: number; z: number; y: number } {
-    const seg = St.S.walls[St.segIndex(this.post.x)];
-    if (seg && seg.alive && seg.level >= 2) return { x: this.post.x, z: WALK_Z, y: wallTopY(seg.level) };
-    return { x: this.post.x, z: this.post.z, y: 0 };
+    const p = this.post;
+    const seg = St.S.walls[p.wall];
+    if (seg && seg.alive && seg.level >= 2) return { x: p.walk.x, z: p.walk.z, y: wallTopY(seg.level) };
+    return { x: p.x, z: p.z, y: 0 };
   }
 
   private findTarget(onWall: boolean): Enemy | Camp | null {
@@ -1293,7 +1354,7 @@ export class Soldier implements Target {
         if (!e.alive || e.emergeT > 0) continue;
         const ds = Math.hypot(e.x - this.x, e.z - this.z);
         if (ds > range) continue;
-        const s = ds - (e.climbT > 0 || (e.d.climber && Math.abs(e.z - W) < 3) ? 8 : 0);
+        const s = ds - (e.climbT > 0 || (e.d.climber && St.wallDist(e.x, e.z) < 3) ? 8 : 0);
         if (s < bd) {
           bd = s;
           best = e;
@@ -1320,7 +1381,8 @@ export class Soldier implements Target {
       const dp = Math.hypot(e.x - this.post.x, e.z - this.post.z);
       if (dp > CFG.soldier.engage && ds > 3.5) continue;
       // Behind a standing wall they can only reach the ones hammering at it.
-      if (e.z < W - MAP.wallHalf - e.r - 0.3 && St.wallBetween(this.x, this.z, e.x, e.z)) continue;
+      const w = St.wallBetween(this.x, this.z, e.x, e.z);
+      if (w && surfDist(e.x, e.z, e.r, w) > 0.3) continue;
       if (ds < bd) {
         bd = ds;
         best = e;
@@ -1342,14 +1404,12 @@ export class Soldier implements Target {
     if (fast) sp = Math.max(sp, Stat.heroSpeed() * 0.92);
     sp *= this.slowT > 0 ? 1 - this.slowAmt : 1;
     const step = Math.min(L, sp * dt);
+    const ox = this.x;
     const oz = this.z;
     this.x += dx * step;
     this.z += dz * step;
     // Unless they're following the hero out, the garrison stays behind a standing wall.
-    if (!this.ranged && !Sally.active) {
-      const south = W + MAP.wallHalf + this.r;
-      if (oz >= south - 0.01 && this.z < south && St.segAlive(St.segIndex(this.x))) this.z = south;
-    }
+    if (!this.ranged && !Sally.active) St.keepInside(this, this.r, ox, oz);
     St.pushOut(this, this.r);
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 10));
     this.moving = true;
@@ -1361,7 +1421,8 @@ export class Soldier implements Target {
       // The wall went down under them.
       this.vy -= 22 * dt;
       this.y = Math.max(spot.y, this.y + this.vy * dt);
-      this.z += (W + 1.6 - this.z) * Math.min(1, dt * 5);
+      this.x += (this.post.fall.x - this.x) * Math.min(1, dt * 5);
+      this.z += (this.post.fall.z - this.z) * Math.min(1, dt * 5);
       this.m.group.rotation.x = Math.min(0.9, this.m.group.rotation.x + dt * 3);
       if (this.y <= spot.y) {
         const fall = Math.max(1, -this.vy * 0.25);
@@ -1377,15 +1438,15 @@ export class Soldier implements Target {
     }
     if (spot.y > 0 && this.y < spot.y) {
       // Walk to the foot of the wall, then up the ladder.
-      const footZ = W + 1.25;
-      if (this.y <= 0 && Math.hypot(this.x - spot.x, this.z - footZ) > 0.25) {
-        this.moveToward(spot.x, footZ, dt);
+      const foot = this.post.foot;
+      if (this.y <= 0 && Math.hypot(this.x - foot.x, this.z - foot.z) > 0.25) {
+        this.moveToward(foot.x, foot.z, dt);
         return true;
       }
       this.y = Math.min(spot.y, this.y + dt * 5);
       this.z += (spot.z - this.z) * Math.min(1, dt * 6);
       this.x += (spot.x - this.x) * Math.min(1, dt * 6);
-      this.facing = angleLerp(this.facing, Math.PI, Math.min(1, dt * 10));
+      this.facing = angleLerp(this.facing, this.post.face, Math.min(1, dt * 10));
       this.moving = true;
       return true;
     }
@@ -1434,7 +1495,7 @@ export class Soldier implements Target {
           Proj.arrow(this.x, this.y + 1.5, this.z, t as Enemy, this.dmg, false);
           Sfx.at('arrow', this.x, this.z, 0.4);
         }
-      } else if (!this.moving) this.facing = angleLerp(this.facing, Math.PI, Math.min(1, dt * 5));
+      } else if (!this.moving) this.facing = angleLerp(this.facing, this.post.face, Math.min(1, dt * 5));
       this.place(dt);
       return;
     }
@@ -1461,9 +1522,10 @@ export class Soldier implements Target {
       if (Math.hypot(sx - this.x, sz - this.z) > 0.5) this.moveToward(sx, sz, dt, true);
       else this.facing = angleLerp(this.facing, hero.facing, Math.min(1, dt * 5));
     } else {
-      if (Math.hypot(this.post.x - this.x, this.post.z - this.z) > 0.3) this.moveToward(this.post.x, this.post.z, dt, this.z < W);
-      else this.facing = angleLerp(this.facing, Math.PI, Math.min(1, dt * 5));
-      if (this.z > W) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
+      const home = L.depth(this.x, this.z);
+      if (Math.hypot(this.post.x - this.x, this.post.z - this.z) > 0.3) this.moveToward(this.post.x, this.post.z, dt, home < 0);
+      else this.facing = angleLerp(this.facing, this.post.face, Math.min(1, dt * 5));
+      if (home > 0) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
     }
     this.y = hopY(this.x, this.z, this.r);
     this.place(dt);
@@ -1712,13 +1774,9 @@ function separate(): void {
     // pressing on the keep or bunched on a flank would sink in, then snap back out the moment
     // one of them took a step.
     a.x = clamp(a.x, MAP.minX, MAP.maxX);
-    St.pushOut(a, a.r);
     // Nor through a standing wall.
-    if (!St.segAlive(St.segIndex(a.x))) continue;
-    const north = W - MAP.wallHalf - a.r;
-    const south = W + MAP.wallHalf + a.r;
-    if (a.z > north && a.z < W) a.z = north;
-    else if (a.z >= W && a.z < south) a.z = south;
+    St.pushOutWalls(a, a.r);
+    St.pushOut(a, a.r);
   }
 }
 

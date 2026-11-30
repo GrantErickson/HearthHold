@@ -1,5 +1,6 @@
 import { scene } from './engine';
 import { CFG } from './config';
+import { L } from './layout';
 import { G } from './state';
 import { S, type Structure } from './structures';
 import { enemies, type Enemy } from './units';
@@ -15,7 +16,8 @@ import { angleLerp, clamp } from './util';
  * stragglers that sit out of tower range get dealt with without the hero.
  */
 
-const WZ = CFG.map.wallZ;
+/** The front line: griffins patrol above it, the dragon circles out beyond it. */
+const WZ = L.frontZ;
 const CRUISE = 6.5;
 
 interface Griffin {
@@ -90,7 +92,7 @@ function griffinTarget(g: Griffin): Enemy | null {
     if (e.flying) sc += 350;
     if (e.isBoss || e.champion) sc += 200;
     // Stragglers beyond the archers' reach.
-    sc += Math.max(0, WZ - 6 - e.z) * 10;
+    sc += Math.max(0, -L.depth(e.x, e.z) - 6) * 10;
     for (const o of griffins) if (o !== g && o.target === e) sc -= 600;
     sc -= Math.hypot(e.x - g.x, e.z - g.z) * 4;
     if (sc > bs) {
