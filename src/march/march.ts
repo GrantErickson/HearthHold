@@ -556,6 +556,7 @@ function install(): void {
   Hooks.botGoal = botGoal;
   Hooks.botNote = botNote;
   Hooks.describe = () => `seed ${MS.seed}: ${botNote()}`;
+  Hooks.progress = () => ({ front: MS.front, people: ahead()?.faction.id ?? '' });
   Hooks.botSell = () => {
     const b = Base.frontBase();
     return b ? holdAt(b.hold, SPOT.trade[0], SPOT.trade[1]) : null;

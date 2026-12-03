@@ -62,13 +62,18 @@
 
     <section class="screen" id="menu" hidden>
       <div class="panel">
-        <div class="crest" aria-hidden="true" id="menuCrest">🏰</div>
+        <div class="crest" aria-hidden="true">🏰</div>
         <h1>HearthHold<span class="sr-only">: </span><span class="h1-sub">Ember Siege</span></h1>
         <p class="tag">Gather. Build. Hold the keep for 100 waves.</p>
         <div class="stack">
           <button class="btn primary" id="btnContinue" hidden>Continue</button>
           <button class="btn primary" id="btnPlay">Play</button>
           <button class="btn" id="btnHow">How to play</button>
+        </div>
+        <div class="skip" id="skipBox" hidden>
+          <div class="skip-title">👑 Start further on</div>
+          <p class="skip-tag">You held all 100 waves! Start a new siege at the head of a later act, with the village a typical hero would have built by then.</p>
+          <div class="skip-acts" id="skipActs"></div>
         </div>
         <div class="march" id="marchBox">
           <div class="march-title"><span class="march-new">New</span> 🧭 The March North</div>
@@ -93,15 +98,8 @@
           </ul>
         </div>
         <div class="diff" data-diff></div>
-        <form class="dev insider" id="insiderForm" hidden autocomplete="off">
-          <label class="dev-title" for="insiderCode">🔑 Insider code</label>
-          <div class="dev-row">
-            <input type="text" id="insiderCode" maxlength="32" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" />
-            <button class="btn gold" type="submit">Unlock</button>
-          </div>
-        </form>
         <div class="dev" id="devPanel" hidden>
-          <div class="dev-title">🛠 Skip ahead <span id="jumpWho">insiders only</span><button type="button" class="dev-off" id="btnInsiderOff" hidden>Turn off</button></div>
+          <div class="dev-title">🛠 Skip ahead <span id="jumpWho">insiders only</span></div>
           <div class="dev-row">
             <label>Wave <input type="number" id="jumpWave" min="2" max="150" step="1" value="21" inputmode="numeric" /></label>
             <select id="jumpBase" aria-label="Starting base">
@@ -116,7 +114,7 @@
           <button class="btn gold" id="btnJump">Start at wave 21</button>
         </div>
         <button type="button" class="linkbtn" data-feedback hidden>💬 Send feedback</button>
-        <p class="foot">No ads. No tracking. Progress is saved on this device at the start of every wave.</p>
+        <p class="foot">No ads. Progress is saved on this device at the start of every wave. <a href="https://granterickson.github.io/HearthHold/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
       </div>
     </section>
 
@@ -132,6 +130,10 @@
             <div class="saver-row">
               <span>🔋 Battery saver<small>30 fps and a softer picture, for longer play</small></span>
               <button type="button" class="saver-btn" id="btnSaver" aria-pressed="false">Off</button>
+            </div>
+            <div class="saver-row" id="statsRow" hidden>
+              <span>📊 Share play stats<small>Anonymous: how far you get, never who you are. <a href="https://granterickson.github.io/HearthHold/privacy.html" target="_blank" rel="noopener">Privacy</a></small></span>
+              <button type="button" class="saver-btn" id="btnStats" aria-pressed="true">On</button>
             </div>
           </div>
           <div class="diff in-game" data-diff></div>

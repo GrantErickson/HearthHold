@@ -15,14 +15,15 @@ the Capacitor project is the whole repository (no `baseDir`).
 | `capacitor.config.json` | App id `net.micapeak.HearthHold`, home-screen name `HearthHold`, web folder `dist`, full-screen splash and status bar settings |
 | `capawesome.config.json` | Capawesome app id `9e724d7a-cc10-4306-bd0b-f481e95f01c9`. What Capawesome runs: `npm ci`, then `npm run app:sync && npm run version:ci` |
 | `ios/`, `android/` | The native projects (committed). The bundled web game (`ios/App/App/public`, `android/app/src/main/assets/public`) is not committed; `cap sync` copies it in |
-| `ios/App/App/SceneDelegate.swift` | Tells the game when it is a TestFlight install, which turns on the insider tools (below) |
+| `ios/App/App/SceneDelegate.swift` | Tells the game when it is a TestFlight install, which tags testers' play stats apart (below) |
 | `src/native.ts` | In the app only: hides the status bar, keeps the screen on, pauses when the app goes to the background, Android back button (pause / resume, leave from the menu) |
 | `scripts/app-version.mjs` | Writes the version numbers into both projects (below) |
 | `resources/` | `keep.svg` (the icon drawing), `splash.svg` (the launch screen), `icon.png` 1024², `splash.png` and `splash-dark.png` 2732² |
 
 The game is the same build as the website (`npm run build`). Asset paths are
-relative, the Lilita One font is bundled (no Google Fonts call), and the app
-makes no network requests at all. Saves live in the app's own storage.
+relative and the Lilita One font is bundled (no Google Fonts call). The only
+network requests are the anonymous play stats (README, *Play stats*) and
+feedback the player sends. Saves live in the app's own storage.
 
 ## Version numbers
 
@@ -132,36 +133,37 @@ Turn on auto-build for `main` in the console if every push should build.
 Download the `.aab` / `.ipa` from the build, or turn on store publishing in the
 console to send builds to Play Console and App Store Connect / TestFlight.
 
-Both stores still need the listing, screenshots and privacy answers. The store
+The listings (text, screenshots, the Play feature graphic) are in `store/`, with
+a workflow that uploads them and the privacy, age-rating and Data safety answers
+written out: [store/README.md](../store/README.md). The store
 name is **HearthHold: Ember Siege** (23 characters; both stores allow 30). On
 the home screen the app is just **HearthHold** (`appName` in
 `capacitor.config.json`, `CFBundleDisplayName` in `ios/App/App/Info.plist`,
 `app_name` in `android/app/src/main/res/values/strings.xml`), because iOS cuts
-longer names short under the icon. For the privacy questions: HearthHold has no account, no ads, no analytics and no
-network access. It keeps its save on the device and collects nothing. The public privacy policy for the store listing is
-<https://granterickson.github.io/HearthHold/privacy.html>. Category:
+longer names short under the icon. The privacy answers are in store/README.md: no account, no ads, no tracking;
+anonymous play stats (with an off switch) and feedback the player chooses to send. The public privacy policy is
+<https://granterickson.github.io/HearthHold/privacy.html>, and the support page
+<https://granterickson.github.io/HearthHold/support.html>. Category:
 Games / Strategy. It plays in portrait and landscape, with touch controls (drag
 anywhere to move, buttons for the abilities).
 
-## Insider tools: TestFlight and a secret unlock
+## Test tools and TestFlight
 
-The main menu's *Skip ahead* panel starts a run at any wave. Players never see
-it. Testers get it two ways (`src/insider.ts`):
+The main menu's *Skip ahead* panel (start at any wave, with any base) is only on
+the dev server and on the website with `?debug`
+(<https://granterickson.github.io/HearthHold/?debug>, which works in a phone's
+browser too). The store apps never show it, TestFlight included: App Review
+installs builds the way TestFlight does, so a test panel there would read as a
+hidden feature (guideline 2.3.1). Players get their own, smaller skip after
+holding all 100 waves (*Start further on*, `src/unlocks.ts`).
 
-- **TestFlight**: automatic. `GameViewController` in
-  `ios/App/App/SceneDelegate.swift` checks the install's App Store receipt.
-  TestFlight and Xcode installs have a `sandboxReceipt`; App Store installs
-  never do. For TestFlight it sets `window.hearthholdChannel = 'testflight'`
-  before the game loads. The check is local: no network, no StoreKit call. Xcode
-  may warn that `appStoreReceiptURL` is deprecated (iOS 18); it still works.
-- **Anywhere** (App Store, Google Play and its test tracks, the website): tap
-  the 🏰 on the main menu 7 times quickly, then enter the insider code. The
-  device remembers it until *Turn off* in the panel. Google Play can't tell an
-  internal-test install from a store one, so Android testers use this too.
-
-App Review: guideline 2.3.1 asks for no hidden features, so put the unlock in
-the review notes, e.g. "Testers' tool: tap the castle on the main menu 7 times
-and enter code ____ to start at a later wave."
+`GameViewController` in `ios/App/App/SceneDelegate.swift` still checks the
+install's receipt: TestFlight and Xcode installs have a `sandboxReceipt`, App
+Store installs never do. For those it sets `window.hearthholdChannel =
+'testflight'` before the game loads, and the play stats carry `channel:
+testflight`, so testers' (and App Review's) play doesn't count as players'. The
+check is local: no network, no StoreKit call. Xcode may warn that
+`appStoreReceiptURL` is deprecated (iOS 18); it still works.
 
 ## Locally (optional)
 

@@ -20,13 +20,15 @@ import { ABILITIES, ABILITY_INFO, blocked, cast, cooldown, maxCd, unlocked, type
 import type { HappeningInfo } from './happenings';
 import type { Objective } from './tutorial';
 import type { JumpBase } from './debug';
-import { insiderSource, isInsider, lockInsider, tryInsiderCode, type InsiderSource } from './insider';
+import { insiderSource, type InsiderSource } from './insider';
+import { isChampion, SKIP_TO } from './unlocks';
 import { Diff, EASY_STREAK, answerHarder, offerEasier } from './difficulty';
 import { Input } from './input';
 import { Power } from './power';
 import type { Mode } from './mode';
 import { Hooks } from './hooks';
 import { Feedback, FEEDBACK_KINDS, type FeedbackKind } from './feedback';
+import { Stats } from './stats';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -48,6 +50,8 @@ export interface UIHandlers {
   cycleSpeed(dir: number): void;
   /** Insiders only (see insider.ts): start at a later wave. */
   jump(wave: number, base: JumpBase, god: boolean): void;
+  /** Champions (unlocks.ts): a new Classic game at the head of a later act. */
+  skip(wave: number): void;
 }
 
 type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest' | 'feedback';
@@ -181,14 +185,13 @@ function renderChoices(): void {
 const JUMP_KEY = 'hearthold-jump';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
-const INSIDER_LABEL: Record<InsiderSource, string> = { dev: ' · test build', testflight: ' · TestFlight', code: '' };
+const INSIDER_LABEL: Record<InsiderSource, string> = { dev: ' · test build' };
 
 /** Show or hide the insider tools to match insiderSource(). */
 function refreshInsider(): void {
   const src = insiderSource();
   $('devPanel').hidden = !src;
   if (src) setText($('jumpWho'), `insiders only${INSIDER_LABEL[src]}`);
-  $('btnInsiderOff').hidden = src !== 'code';
 }
 
 // ───────────────────────────── Feedback ─────────────────────────────
@@ -317,51 +320,39 @@ function initFeedback(): void {
   }
 }
 
-/** The secret way in: tap the castle on the main menu 7 times in quick succession, then enter the insider code. */
-function initInsiderGesture(): void {
-  const crest = $('menuCrest');
-  const form = $<HTMLFormElement>('insiderForm');
-  const input = $<HTMLInputElement>('insiderCode');
-  let taps = 0;
-  let lastTap = 0;
-  crest.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (isInsider()) return;
-    const now = performance.now();
-    taps = now - lastTap < 1200 ? taps + 1 : 1;
-    lastTap = now;
-    crest.classList.remove('tap');
-    void crest.offsetWidth;
-    crest.classList.add('tap');
-    if (taps < 7) return;
-    taps = 0;
-    form.hidden = false;
-    input.value = '';
-    input.focus();
-  });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    Sfx.unlock();
-    if (tryInsiderCode(input.value)) {
-      input.blur();
-      form.hidden = true;
-      Sfx.play('unlock');
-      refreshInsider();
-      $('devPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      return;
-    }
-    Sfx.play('deny');
-    input.value = '';
-    form.classList.remove('nope');
-    void form.offsetWidth;
-    form.classList.add('nope');
-  });
-  $('btnInsiderOff').addEventListener('click', (e) => {
-    e.stopPropagation();
-    Sfx.play('click');
-    lockInsider();
-    refreshInsider();
-  });
+/** Which act button has been tapped once (tap again to replace the Classic save). */
+let confirmSkip: number | null = null;
+const skipBtns: { b: HTMLButtonElement; w: number; label: string }[] = [];
+
+/** "Start further on": a champion's new game at the head of Act II to V (unlocks.ts). */
+function initSkip(skip: UIHandlers['skip']): void {
+  const box = $('skipActs');
+  for (const w of SKIP_TO) {
+    // Classic's acts (the menu may be on the March North's page, whose acts follow its lands).
+    const act = Math.min(ACTS.length, Math.ceil(w / 20));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn skip-act';
+    const label = `Act ${ROMAN[act - 1]} · wave ${w}`;
+    b.innerHTML = `<b></b><small></small>`;
+    b.querySelector('b')!.textContent = label;
+    b.querySelector('small')!.textContent = ACTS[act - 1].name;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      Sfx.unlock();
+      Sfx.play('click');
+      if (Save.read('classic') && confirmSkip !== w) {
+        UI.refreshMenu();
+        confirmSkip = w;
+        b.querySelector('b')!.textContent = 'Tap again to replace your save';
+        b.classList.add('warn');
+        return;
+      }
+      skip(w);
+    });
+    box.appendChild(b);
+    skipBtns.push({ b, w, label });
+  }
 }
 
 /** The "skip ahead" panel on the main menu (insiders only: see insider.ts). */
@@ -546,7 +537,7 @@ export const UI = {
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnMarch', 'btnMarchContinue', 'btnHow', 'how', 'btnResume',
       'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
-      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver',
+      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver', 'btnStats', 'statsRow', 'skipBox',
     ];
     els = {};
     for (const id of ids) els[id] = $(id);
@@ -578,6 +569,10 @@ export const UI = {
     click('btnMenu', h.toMenu);
     click('btnSaver', () => {
       Power.setSaver(!Power.saver);
+      UI.refreshSaver();
+    });
+    click('btnStats', () => {
+      Stats.setOn(!Stats.on);
       UI.refreshSaver();
     });
     // Volume sliders (sound menu and pause screen). Moving one while muted turns the sound back on; effects play a
@@ -670,7 +665,7 @@ export const UI = {
     UI.refreshMenu();
     initDiffPickers();
     initJumpPanel(h.jump);
-    initInsiderGesture();
+    initSkip(h.skip);
     initFeedback();
   },
 
@@ -686,13 +681,27 @@ export const UI = {
     if (m) setText(els.btnMarchContinue, `Continue the March — Wave ${m.wavesCleared + 1} · Lv ${m.level}`);
     setText(els.btnMarch, m ? 'New March' : 'Begin the March');
     els.btnMarch.classList.remove('warn');
+    // Champions only: start a new siege further on.
+    confirmSkip = null;
+    els.skipBox.hidden = !isChampion();
+    for (const s of skipBtns) {
+      s.b.querySelector('b')!.textContent = s.label;
+      s.b.classList.remove('warn');
+    }
   },
 
+  /** The pause menu's switches: battery saver and play stats. */
   refreshSaver(): void {
     const on = Power.saver;
     setText(els.btnSaver, on ? 'On' : 'Off');
     els.btnSaver.setAttribute('aria-pressed', String(on));
     els.btnSaver.classList.toggle('on', on);
+    // The stats switch shows once there's a project to send to (or in test mode, to see it).
+    els.statsRow.hidden = !Stats.ready && !G.debug;
+    const st = Stats.on;
+    setText(els.btnStats, st ? 'On' : 'Off');
+    els.btnStats.setAttribute('aria-pressed', String(st));
+    els.btnStats.classList.toggle('on', st);
   },
 
   refreshSound(): void {
@@ -801,7 +810,10 @@ export const UI = {
   showScreen(id: ScreenId | null): void {
     screen = id;
     if (id) UI.closeSoundMenu();
-    if (id === 'pause') heroSheet();
+    if (id === 'pause') {
+      heroSheet();
+      UI.refreshSaver();
+    }
     for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== id;
     for (const b of document.querySelectorAll<HTMLElement>('[data-feedback]')) b.hidden = !Feedback.offered;
   },

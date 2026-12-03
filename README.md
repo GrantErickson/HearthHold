@@ -34,6 +34,8 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
   hero leads a sally; a fanfare for every cleared wave. Each act has its own key.
 - **Many ways to level up**: hero XP with perk choices, four abilities, boss
   relics, equipment, Academy research, keep levels and repeatable Glory.
+- **Hold all 100 waves** and the main menu lets you start new sieges further
+  on, at the head of Act II, III, IV or V.
 - **Five difficulties**, picked on the main menu or the pause menu: 🧸
   Storybook (a gentle stroll for young heroes), 🛡️ Squire, ⚔️ Knight (the
   standard siege), 🔥 Veteran and 💀 Nightmare (almost impossible). Cruise
@@ -120,6 +122,32 @@ form or use another:
   let the game see its reply, so a wrong id fails silently. With
   `FEEDBACK_FORM` set to `null` the buttons show only in test mode (`?debug`).
 
+## Play stats
+
+The game sends anonymous play stats to a [PostHog](https://posthog.com) project:
+how many people play, on what, which game and difficulty, and how far they get
+(every wave won or lost, with how it went). What each event carries is listed
+in SPEC §12; there's no SDK, just PostHog's HTTP batch API from
+[src/stats.ts](src/stats.ts). Players can turn it off in the pause menu
+(*Share play stats*), and test mode, the autotest bot and the dev server never
+send.
+
+To turn it on:
+
+1. Make a free PostHog account and a project (EU or US cloud).
+2. In the project's settings, turn on **Discard client IP data** (the privacy
+   policy says we don't keep IP addresses or the location they imply).
+3. Set `STATS` in `src/stats.ts` to the host (`https://us.i.posthog.com` or
+   `https://eu.i.posthog.com`) and the **Project API key** (`phc_…`; it's a
+   public key, made to ship in apps), then build.
+4. Check it: open the game with `?debug&stats`, play a wave, and watch the
+   events arrive in PostHog's *Activity*.
+
+Useful insights to set up: unique users per day (`app_open`), a funnel of
+`first_wave` → `wave_end` with wave ≥ 10, 20, … 100 (how far people get),
+`wave_end` where `result` = lost broken down by `wave` (where they get stuck),
+and retention on `app_open`.
+
 ## Controls
 
 - **Move:** WASD / arrow keys, or touch and drag anywhere (mouse drag works too).
@@ -170,6 +198,11 @@ form or use another:
 | `src/debug.ts`                                   | Debug cheats and the autotest bot (see SPEC §13)                          |
 | `src/native.ts`                                  | App-only glue: status bar, keep awake, pause in background, back button   |
 | `src/feedback.ts`                                | Player feedback to a Google Form: the form, what's sent, the offline outbox |
+| `src/stats.ts`                                   | Anonymous play stats to PostHog: what's tracked, the off switch, the offline outbox |
+| `src/unlocks.ts`                                 | What a device has earned: holding all 100 waves unlocks *Start further on* |
+| `src/insider.ts`                                 | Who sees the test panel (the dev server and `?debug`)                     |
+| `store/`, `.github/workflows/store-listing.yml`  | App Store and Google Play listings (text, screenshots) and their upload (store/README.md) |
+| `public/privacy.html`, `public/support.html`     | The privacy policy and support pages the store listings link to           |
 | `ios/`, `android/`, `capacitor.config.json`       | The native app projects (Capacitor 8)                                     |
 | `capawesome.config.json`, `scripts/app-version.mjs` | Capawesome Cloud build commands; writes version and build numbers      |
 | `resources/`                                     | App icon and splash (drawn in `keep.svg`)                                 |
@@ -190,16 +223,17 @@ form or use another:
   (`/?march` opens it outside the bot too; `&seed=N` lays out the same lands
   every time); the report then follows the march in a `march` column.
 - **Skip ahead to a later wave:** on the dev server, the main menu has a
-  *Skip ahead* panel. Pick a wave (or an act / boss shortcut), a starting base
+  *Skip ahead* panel (players get a smaller one, *Start further on*, only after
+  holding all 100 waves: `src/unlocks.ts`). Pick a wave (or an act / boss shortcut), a starting base
   and optional god mode. You can also link straight to it, e.g.
   `http://localhost:5173/?wave=61&base=strong&god`. In game, `J` skips another
   10 waves, `N` starts the wave, `K` kills everything; the keys are listed
   bottom-left. On the published site, add `?debug` to get the same tools.
-- **Insiders get the same panel** (`src/insider.ts`): TestFlight builds of the
-  iPhone / iPad app show it automatically. Anywhere else (App Store, Google
-  Play, the website) tap the 🏰 on the main menu 7 times quickly and enter the
-  insider code; the device remembers it until *Turn off*. The code is shared
-  privately, not written down here: only its hash is in the source.
+- **Testers** get the same panel on the website with `?debug`
+  (<https://granterickson.github.io/HearthHold/?debug>), which works in a
+  phone's browser too. The store apps never show it, TestFlight included: App
+  Review installs builds the way TestFlight does, and a test panel there reads
+  as a hidden feature (`src/insider.ts`).
 - `/?debug` enables cheat keys; `/?debug&preset=60&fight=20` plays the first 60
   waves with the bot instead (slower, but the base shows battle damage). See
   SPEC §13.

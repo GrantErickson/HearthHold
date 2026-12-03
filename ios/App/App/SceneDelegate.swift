@@ -26,7 +26,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 /// Capacitor's web view, plus one thing the game can't find out by itself: whether this is a TestFlight install.
 /// TestFlight (and Xcode) installs carry a sandbox receipt; App Store installs never do. The game reads
-/// window.hearthholdChannel to turn on the insider tools (src/insider.ts). Local only: no network, no StoreKit call.
+/// window.hearthholdChannel to tag testers' play stats apart from players' (src/stats.ts). Local only: no network,
+/// no StoreKit call.
 class GameViewController: CAPBridgeViewController {
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let configuration = super.webViewConfiguration(for: instanceConfiguration)

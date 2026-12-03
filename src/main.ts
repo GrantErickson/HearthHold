@@ -32,7 +32,9 @@ import { pendingChoices } from './progress';
 import { initNative, setAwake } from './native';
 import { Power } from './power';
 import { initDebugKeys, runAutotest, runPreset, jumpTo, refreshDevBar, JUMP_BASES, type JumpBase } from './debug';
-import { isInsider, insiderHash } from './insider';
+import { isInsider } from './insider';
+import { Stats } from './stats';
+import { SKIP_TO } from './unlocks';
 import { Diff, watchWave, noteLoss, offerHarder } from './difficulty';
 import { Hooks } from './hooks';
 import { Feedback } from './feedback';
@@ -208,9 +210,12 @@ function warmUp(renderer: THREE.WebGLRenderer): void {
   g.position.set(0, -50, 0);
   scene.add(g);
   const done = () => scene.remove(g);
-  renderer.compileAsync(scene, camera).then(done, () => {
+  // Only the warm-up group (lit as the scene is): three waits on every material it compiles, and one of the world's
+  // being replaced before its shader is ready (a game started straight away) threw inside that wait and left the
+  // group in the scene for good.
+  renderer.compileAsync(g, camera, scene).then(done, () => {
     try {
-      renderer.compile(scene, camera);
+      renderer.compile(g, camera, scene);
     } catch {
       /* ignore */
     }
@@ -247,7 +252,8 @@ function resume(): void {
   last = performance.now();
 }
 
-function reloadWith(mode: 'new' | 'continue', game: Mode = MODE): void {
+/** Reload into a game: a new one, the checkpoint, or a champion's new one at a later wave (`skip41`). */
+function reloadWith(mode: 'new' | 'continue' | `skip${number}`, game: Mode = MODE): void {
   try {
     sessionStorage.setItem(BOOT_KEY, mode);
   } catch {
@@ -272,6 +278,19 @@ function startNew(): void {
   Waves.startBuild();
   UI.enterGame();
   if (!G.debug) emit('actStart', 1);
+  Stats.gameStart('new');
+}
+
+/** Leave test mode for a real game from the menu (unless the address asked for ?debug). */
+function leaveTestMode(): void {
+  if (new URLSearchParams(location.search).has('debug')) return;
+  G.debug = false;
+  refreshDevBar();
+  try {
+    sessionStorage.removeItem(TEST_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 let debugOn = false;
@@ -284,19 +303,24 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, soldiers, Sally, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, soldiers, Sally, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback, Stats };
 }
 
-/** Insiders: start at a later wave with a base built from a typical run's income. */
-function startAt(wave: number, base: JumpBase, god: boolean): void {
+/**
+ * Start at a later wave with a base built from a typical run's income. Insiders (test mode, any wave and base), or a
+ * champion's "Start further on" (unlocks.ts: a real game, the head of a later act, a typical base).
+ */
+function startAt(wave: number, base: JumpBase, god: boolean, test = true): void {
   Save.clear();
-  enableDebug();
-  try {
-    sessionStorage.setItem(TEST_KEY, '1');
-  } catch {
-    /* ignore */
+  if (test) {
+    enableDebug();
+    try {
+      sessionStorage.setItem(TEST_KEY, '1');
+    } catch {
+      /* ignore */
+    }
   }
-  G.god = god;
+  G.god = test && god;
   G.phase = 'build';
   jumpTo(wave, base);
   Waves.startBuild();
@@ -305,6 +329,14 @@ function startAt(wave: number, base: JumpBase, god: boolean): void {
   UI.clearBanners();
   emit('actStart', actOf(G.wavesCleared + 1));
   refreshDevBar();
+  if (!test) Stats.gameStart('skip');
+}
+
+/** A champion's new Classic game at the head of a later act. */
+function startSkip(wave: number): void {
+  if (!SKIP_TO.includes(wave)) return;
+  leaveTestMode();
+  startAt(wave, 'fair', false, false);
 }
 
 function startContinue(): void {
@@ -317,6 +349,7 @@ function startContinue(): void {
   hero.hp = maxHp();
   Waves.startBuild();
   UI.enterGame();
+  Stats.gameStart('continue');
   if (pendingChoices() > 0) autoPickT = 1.2;
   if (offerHarder()) suggestT = 3;
 }
@@ -407,15 +440,7 @@ function boot(): void {
         return;
       }
       // A normal game from the menu leaves test mode (unless the URL asked for ?debug).
-      if (!params.has('debug')) {
-        G.debug = false;
-        refreshDevBar();
-        try {
-          sessionStorage.removeItem(TEST_KEY);
-        } catch {
-          /* ignore */
-        }
-      }
+      leaveTestMode();
       startNew();
     },
     cont: (game) => {
@@ -444,6 +469,11 @@ function boot(): void {
     toggleMute,
     cycleSpeed,
     jump: startAt,
+    skip: (wave) => {
+      // Classic only: from the March North's page, load the Classic world first.
+      if (MODE !== 'classic') reloadWith(`skip${wave}`, 'classic');
+      else startSkip(wave);
+    },
   });
   void initNative({
     pause,
@@ -547,6 +577,8 @@ function boot(): void {
     /* ignore */
   }
   if (G.debug || testSession) enableDebug();
+  // Anonymous play stats (off in test mode, and if the player turned them off).
+  Stats.boot();
 
   let mode: string | null = null;
   try {
@@ -571,6 +603,7 @@ function boot(): void {
     UI.clearBanners();
   } else if (mode === 'continue' || (G.debug && params.has('continue'))) startContinue();
   else if (mode === 'new') startNew();
+  else if (mode?.startsWith('skip') && MODE === 'classic') startSkip(Number(mode.slice(4)));
   else if (isInsider() && jumpWave > 1) startAt(jumpWave, jumpBase, params.has('god'));
   else if (G.debug && params.has('start')) startNew();
   else UI.showScreen('menu');

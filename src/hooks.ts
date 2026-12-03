@@ -35,6 +35,8 @@ export const Hooks = {
   botNote: null as null | (() => string),
   /** A line on how the mode's game is going, sent with player feedback. */
   describe: null as null | (() => string),
+  /** How far the mode's game has got, for the anonymous play stats (stats.ts): a few short values. */
+  progress: null as null | (() => Record<string, string | number>),
   /** The autotest bot: a place nearer than the market to turn what the hero carries into coins. */
   botSell: null as null | (() => { x: number; z: number } | null),
 

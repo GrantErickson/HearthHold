@@ -1432,62 +1432,6 @@ button.pill {
 }
 
 /* ───────── Insider tools (see insider.ts) ───────── */
-#menuCrest {
-  display: inline-block;
-  cursor: default;
-  touch-action: manipulation;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-#menuCrest.tap {
-  animation: crestTap 0.18s ease-out;
-}
-@keyframes crestTap {
-  50% {
-    transform: scale(0.92) rotate(-4deg);
-  }
-}
-.dev.nope {
-  animation: nope 0.35s ease-in-out;
-}
-@keyframes nope {
-  20%,
-  60% {
-    transform: translateX(-7px);
-  }
-  40%,
-  80% {
-    transform: translateX(7px);
-  }
-}
-.dev.insider .dev-title {
-  display: block;
-}
-.dev.insider .dev-row .btn {
-  width: auto;
-  flex: none;
-  font-size: 16px;
-  padding: 6px 16px;
-}
-.dev.insider input {
-  flex: 1;
-  min-width: 0;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-}
-.dev-off {
-  appearance: none;
-  float: right;
-  margin-top: 2px;
-  font-family: system-ui, 'Segoe UI', sans-serif;
-  font-size: 12px;
-  color: rgba(255, 250, 240, 0.7);
-  background: transparent;
-  border: 1px solid rgba(255, 250, 240, 0.3);
-  border-radius: 999px;
-  padding: 2px 9px;
-}
 .dev {
   margin-top: 14px;
   padding: 10px 12px 12px;
@@ -1707,4 +1651,50 @@ button.pill {
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--ink-dim);
+}
+/* A champion's "Start further on" (unlocks.ts): a new siege at the head of a later act. */
+.skip {
+  margin-top: 14px;
+  padding: 10px 12px 12px;
+  border: 2px solid rgba(255, 207, 63, 0.5);
+  border-radius: 14px;
+  background: rgba(70, 50, 10, 0.3);
+  text-align: left;
+}
+.skip-title {
+  font-size: 19px;
+  color: var(--gold);
+}
+.skip-tag {
+  margin: 6px 0 10px;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--ink-dim);
+}
+.skip-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.btn.skip-act {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 16px;
+  line-height: 1.15;
+}
+.skip-act b {
+  display: block;
+  font-weight: normal;
+}
+.skip-act small {
+  display: block;
+  margin-top: 2px;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.foot a,
+.saver-row small a {
+  color: var(--gold);
 }

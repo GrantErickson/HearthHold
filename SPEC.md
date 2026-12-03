@@ -6,8 +6,9 @@ market for coins, and spend coins by standing on build pads. What you build
 defends the keep through **100 waves in five acts**, each with new enemies, a
 new look and a boss every ten waves.
 
-All names, characters, models and sounds are original. **No ads, no tracking,
-no accounts.** Progress is stored only in the player's browser.
+All names, characters, models and sounds are original. **No ads, no accounts,
+no tracking across apps or sites.** Progress is stored only in the player's
+browser. Anonymous play stats (§12) can be turned off.
 
 ---
 
@@ -363,6 +364,15 @@ From Act II the walls alone aren't enough:
 ## 12. Win, lose, save
 
 - **Victory**: clear wave 100 (the Dread King). Then endless mode or a new game.
+- **Start further on**: once a device has held all 100 waves of the Classic
+  siege (`src/unlocks.ts`: a flag of its own, `hearthold-champion`, or a Classic
+  checkpoint already past wave 100), the main menu shows a panel under Play: a
+  new Classic game at the head of Act II, III, IV or V (waves 21, 41, 61, 81),
+  with the village, hero level, perks and relics a typical run has by then (the
+  same fast-forward as the insiders' skip, §13, with a typical base). It's a real
+  game: no test keys, no god mode. With a Classic save, the first tap asks
+  before replacing it. From the March North's page it reloads into Classic
+  first. Nobody can skip ahead before winning.
 - **Defeat**: keep HP reaches 0 → retry from the checkpoint.
 - **Checkpoint** at the start of every build phase: coins, waves, every pad's
   stage, hero level/XP/perks/relics, research and stats.
@@ -383,6 +393,25 @@ From Act II the walls alone aren't enough:
   outbox (the last ten) and goes when the connection is back or the game is
   next opened.
 - With no form set, the buttons show only in test mode, and sending says so.
+
+### Play stats
+
+- Anonymous stats go to a PostHog project (`src/stats.ts`, set up in `STATS`;
+  see the README) over its plain HTTP batch API, no SDK: `app_open` and
+  `app_hide` (minutes played, waves this session), `game_start` (new, continue,
+  skip), `first_wave`, `wave_end` (cleared or lost: wave, seconds, hero and keep
+  level, lowest keep health, defenses lost, hero falls, game speed, and the
+  March's front and people), `victory`, `difficulty_change`, `march_capture`,
+  `march_fall_back`. Every event carries the version, platform, channel (web,
+  store or TestFlight), game, difficulty, touch, the screen rounded to 50 px,
+  the language and a random install ID made by the game. No person profiles,
+  no GeoIP.
+- Batched every 20 seconds and when the game goes to the background; kept in
+  the device's outbox while offline (the last 200).
+- The pause menu's *Share play stats* switch turns them off: nothing more is
+  sent and the install ID is deleted. Off in test mode, the autotest bot and
+  on the dev server (`?stats` sends from test mode, for checking). With no
+  project set, nothing is sent and the switch shows only in test mode.
 
 ### Difficulty
 
@@ -428,9 +457,8 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
 
 ## 13. Debug and tuning
 
-- **Skip ahead** (insiders: the dev server, any build with `?debug`, TestFlight
-  builds of the app, or anyone who taps the 🏰 on the main menu 7 times and
-  enters the insider code; see `src/insider.ts`): a panel on the main
+- **Skip ahead** (insiders: the dev server and any page opened with `?debug`;
+  never in the store apps, TestFlight included; see `src/insider.ts`): a panel on the main
   menu starts at any wave from 2 to 150. If there is a save it asks for a second
   tap before replacing it. It grants the income, hero level, perks
   and relics the honest bot had by that wave and spends the coins wave by wave
