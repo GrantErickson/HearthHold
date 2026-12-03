@@ -228,7 +228,7 @@ All costs and unlocks live in `src/pads.ts`; stats live in `src/config.ts`.
 | **Tar Pits** ×2 | 500 · 1400 · 3500 — slow, Lv3 burns | wave 18 |
 | Catapult | 900 · 2000 · **Great Trebuchet** 6000 | Keep 3 / 4 / 6 |
 | Keep | Lv2 200 … Lv8 26000 (HP 600 → 12000, arrows from Lv3) | waves 3, 8, 13, 24, 38, 55, 72 |
-| Barracks | 6 levels: 2 → 12 soldiers. They hold the wall and follow the hero out past it | Keep 2–6 |
+| Barracks | 6 levels: 2 → 12 soldiers. They hold the wall and come out to fight beside the hero | Keep 2–6 |
 | **Archery Range** | 4 levels: 2 → 6 rangers on the wall walk of stone walls (+3 range, out of melee reach), behind it on a palisade or a gap | Keep 3–6 |
 | Lumber Camp / Miners' Lodge | Build, then hire up to 6 workers each (hires 5–6 need Keep 5) | wave 1 / quarry |
 | Market Upgrade | 4 levels | wave 2, Keep 3/4/6 |
@@ -307,12 +307,14 @@ From Act II the walls alone aren't enough:
 
 ### War camps and sallying out
 
-- **The garrison follows the hero.** No orders: when the hero walks out past
-  the wall, the soldiers climb over and follow (a horn call, "With me!"). They
-  fight whatever is near him, form a ring round him when it's quiet, and run to
-  catch up if he gets ahead. When he comes back inside (or falls) they return
-  to their posts. Otherwise they stay behind a standing wall and spear whatever
-  is hammering at it. Rangers stay on the wall either way.
+- **The garrison comes out to fight.** No orders: when the hero is out past the
+  wall with foes about him (any within 14, or a camp within 16), the soldiers
+  climb over and join him (a horn call, "With me!"). They fight whatever is
+  near him, form a ring round him between foes, and run to catch up if he gets
+  ahead. Once it has been quiet round him for 4 seconds, or he comes back inside
+  (or falls), they return to their posts: walking out to gather or look round
+  leaves them on the wall. Otherwise they stay behind a standing wall and spear
+  whatever is hammering at it. Rangers stay on the wall either way.
 - **War camps** (from wave 21, not on boss waves): pitched at the start of a
   wave out on the far field (z −50 to −36), raised in 6 s, and they stay until
   razed. One every other wave in Act II (at most 2 standing), one a wave in Act
@@ -552,8 +554,11 @@ leaves the hooks empty); `src/mode.ts` says which game is being played.
   for coins. Walk up to the gate without an engine and a hint says what to do.
 - **Siege engines** (`ram.ts`), built at pads behind the middle of the line in
   front of the fortress and wheeled out past it. They roll only while the hero
-  is within 7.5, and enemies and the towers go for them like any of his.
-  Wrecked, another can be built a few seconds later.
+  is within 7.5, keeping to the road up the field (up the middle, then to the
+  gate of the hold they're making for) and going round walls, buildings, built
+  traps and war camps in the way; the hero and his soldiers step aside for them.
+  Enemies and the towers go for them like any of his. Wrecked, another can be
+  built a few seconds later.
   - **Battering ram** (300, +50% per land): batters the gate when it gets there,
     with or without the hero. The only thing that breaks a gate quickly.
   - **Catapult** (450, +50% per land, from the second land): stops 16 out and
@@ -600,17 +605,20 @@ leaves the hooks empty); `src/mode.ts` says which game is being played.
 
 ### Forward bases
 
-Each hold you take is a base, its pads in the courtyard (costs +35% per land):
+Each hold you take is a base, its pads in the courtyard. They're priced to be
+bought a piece at a time: the whole base costs four or five waves of income
+when the hold falls, the most for what saves the most walking (the coins and the
+soldiers coming up), and prices go up 80% a land, about as fast as income does.
 
 | Pad | Cost | What it does |
 |---|---|---|
 | Trading post | free | Turns what the hero carries straight into coins (full price) |
-| Field Camp | 250 | The hero comes back to life here, not at home (the furthest north wins) |
-| Forward Barracks | 600 | New soldiers, archers and the warband muster here |
-| Road Home | 300 | The hero (and whoever runs with him) moves 1.6× along the road to the base before |
-| Hiring Hall | 400, 900 | Two workers a level gather out here and sell at the trading post |
-| Workshop | 500 | Ruins out past the valley rebuild for a quarter; walls and towers there mend 0.4%/s in battle |
-| Supply Wagon | 1500 | The village's coin pile can be collected here |
+| Field Camp | 900 | The hero comes back to life here, not at home (the furthest north wins) |
+| Forward Barracks | 3000 | New soldiers, archers and the warband muster here |
+| Road Home | 900 | The hero (and whoever runs with him) moves 1.6× along the road to the base before |
+| Hiring Hall | 1200, 2600 | Two workers a level gather out here and sell at the trading post |
+| Workshop | 1800 | Ruins out past the valley rebuild for a quarter; walls and towers there mend 0.4%/s in battle |
+| Supply Wagon | 5000 | The village's coin pile can be collected here |
 
 Each puts up a building beside its pad (camp tent, barracks, lodge, smithy,
 cart, or the road itself).
@@ -633,10 +641,12 @@ cart, or the road itself).
 ### The warband
 
 - **Raise a Company** at home (a pad by the barracks, from wave 8 once the
-  barracks stands: 450, 1100, 2400): four soldiers each who follow the hero
-  everywhere and are never posted on a wall. They muster at the barracks (or the
-  forward one), get their breath back inside the walls, and the fallen are
-  replaced between waves.
+  barracks stands: 450, 1100, 2400): four soldiers each who go wherever the
+  hero goes out past the wall, fight or no fight, and are never posted on a
+  wall. While he's back inside they hold the front's gate, in a row behind it,
+  fighting whatever comes at it, and join him again when he goes out. They
+  muster at the barracks (or the forward one), get their breath back inside the
+  walls, and the fallen are replaced between waves.
 
 ### Saving and testing
 

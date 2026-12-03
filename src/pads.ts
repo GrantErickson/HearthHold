@@ -58,13 +58,18 @@ export interface Slot {
   stages: Stage[];
   /** Slot ids that must be built before any stage shows. */
   needs?: string[];
-  /** Preview of what the pad builds (`turn`: its rotation about the vertical). */
+  /** Preview of what the pad builds (`turn`: its rotation about the vertical), shown while the hero is near the pad. */
   ghost?: { geo: () => THREE.BufferGeometry; x: number; z: number; hw: number; hd: number; turn?: number };
   rebuild?: (s: Slot) => void;
   /** Temporary pads (merchant) are not saved. */
   temp?: boolean;
   /** Hidden while this says so, whatever else holds. */
   hide?: () => boolean;
+  /**
+   * Once started, it stays on show (locked, saying what it waits for) while its next stage
+   * waits on the keep or a wave, rather than vanishing (the worker pads: how to hire more).
+   */
+  teaser?: boolean;
   /** Group label used by the build list. */
   group?: string;
   stage: number;
@@ -76,16 +81,20 @@ export interface Slot {
   view: PadView | null;
   struct: St.Structure | null;
   ghostMesh: THREE.Mesh | null;
+  /** How far the preview has faded in (0 to 1). */
+  ghostA: number;
+  /** On show locked (a teaser waiting on its next stage): seen, but nothing to buy yet. */
+  locked: boolean;
 }
 
-type SlotDef = Pick<Slot, 'id' | 'pad' | 'stages'> & Partial<Pick<Slot, 'needs' | 'ghost' | 'rebuild' | 'temp' | 'group' | 'hide'>>;
+type SlotDef = Pick<Slot, 'id' | 'pad' | 'stages'> & Partial<Pick<Slot, 'needs' | 'ghost' | 'rebuild' | 'temp' | 'group' | 'hide' | 'teaser'>>;
 
 export const slots: Slot[] = [];
 const byId = new Map<string, Slot>();
 
 function def(d: SlotDef): void {
   const s: Slot = {
-    ...d, stage: 0, paid: 0, destroyed: false, visible: false, acc: 0, cooldown: 0, view: null, struct: null, ghostMesh: null,
+    ...d, stage: 0, paid: 0, destroyed: false, visible: false, acc: 0, cooldown: 0, view: null, struct: null, ghostMesh: null, ghostA: 0, locked: false,
   };
   slots.push(s);
   byId.set(s.id, s);
@@ -277,7 +286,7 @@ export function initSlots(): void {
     'Unlocks stone walls, barracks, quarry',
     'Keep archers, catapult, gold mine, academy',
     'Iron walls, heavy catapult',
-    'Runic walls, crystal cavern, tower Lv 4',
+    'Runic walls, tower Lv 4, crystals, more workers',
     'Adamant walls, tower Lv 5, trebuchet',
     'A mighty keep, deeper research',
     'The Crown of HearthHold',
@@ -358,6 +367,7 @@ export function initSlots(): void {
   def({
     id: 'lumber',
     group: 'Economy',
+    teaser: true,
     pad: { x: -11, z: 17.4 },
     ghost: { geo: lumberGeo, x: -11, z: 21.5, hw: 1.8, hd: 1.5 },
     stages: [
@@ -372,12 +382,13 @@ export function initSlots(): void {
     id: 'quarry',
     group: 'Economy',
     pad: { x: 16.2, z: 6.4 },
-    stages: [{ name: 'Open Quarry', icon: '⛏️', cost: 120, req: { keep: 2 }, desc: `Stone sells for ${CFG.res.stone.value} coins`, buy: () => World.openArea('stone', !G.autotest) }],
+    stages: [{ name: 'Open Quarry', icon: '⛏️', cost: 120, req: { keep: 2 }, desc: `Stone sells for ${CFG.res.stone.value} coins. Then hire miners`, buy: () => World.openArea('stone', !G.autotest) }],
   });
 
   def({
     id: 'miners',
     group: 'Economy',
+    teaser: true,
     pad: { x: 11, z: 17.4 },
     ghost: { geo: lodgeGeo, x: 11, z: 21.5, hw: 1.8, hd: 1.5 },
     stages: [
@@ -564,6 +575,17 @@ function shouldShow(s: Slot): boolean {
   return reqMet(s.stages[s.stage].req);
 }
 
+/** What a teaser's next stage waits for (the keep or a wave), if it's on show locked. */
+function waitsFor(s: Slot): string | null {
+  if (!s.teaser || s.stage < 1 || s.stage >= s.stages.length || s.destroyed || s.cooldown > 0 || s.hide?.()) return null;
+  if (s.needs && !s.needs.every(isBuilt)) return null;
+  const req = s.stages[s.stage].req;
+  if (!req || reqMet(req) || req.flag || (req.built && !req.built.every(isBuilt))) return null;
+  if (req.keep !== undefined && G.keepLevel < req.keep) return `keep ${req.keep}`;
+  if (req.wave !== undefined && G.wavesCleared < req.wave) return `wave ${req.wave}`;
+  return null;
+}
+
 export function costOf(s: Slot): number {
   if (s.destroyed) return Math.ceil(s.stages[s.stage - 1].cost * (Hooks.rebuildMul?.(s.id) ?? 0.5));
   return s.stages[s.stage]?.cost ?? 0;
@@ -610,7 +632,7 @@ function drawCoin(c: CanvasRenderingContext2D, x: number, y: number, r: number):
   c.fill();
 }
 
-export type PadStyle = 'buy' | 'sell' | 'coins' | 'rebuild' | 'refund';
+export type PadStyle = 'buy' | 'sell' | 'coins' | 'rebuild' | 'refund' | 'locked';
 
 function makeView(x: number, z: number): PadView {
   const group = new THREE.Group();
@@ -646,13 +668,14 @@ function makeView(x: number, z: number): PadView {
   return { group, fill, canvas, tex, label, labelCanvas, labelTex, faceKey: '', labelKey: '', anim: 0, state: 'hidden' };
 }
 
-function drawFace(v: PadView, style: PadStyle, icon: string, cost: number, canAfford: boolean): void {
-  const key = `${style}|${icon}|${cost}|${canAfford}`;
+function drawFace(v: PadView, style: PadStyle, icon: string, cost: number, canAfford: boolean, note = ''): void {
+  const key = `${style}|${icon}|${cost}|${canAfford}|${note}`;
   if (key === v.faceKey) return;
   v.faceKey = key;
   const c = v.canvas.getContext('2d')!;
   c.clearRect(0, 0, 256, 256);
-  const border = style === 'sell' || style === 'refund' ? '#a6ef85' : style === 'coins' ? '#ffd54a' : style === 'rebuild' ? '#ff9a76' : '#ffffff';
+  const border =
+    style === 'sell' || style === 'refund' ? '#a6ef85' : style === 'coins' ? '#ffd54a' : style === 'rebuild' ? '#ff9a76' : style === 'locked' ? '#9aa4b8' : '#ffffff';
   c.lineWidth = 12;
   c.strokeStyle = border;
   c.setLineDash([30, 16]);
@@ -682,6 +705,15 @@ function drawFace(v: PadView, style: PadStyle, icon: string, cost: number, canAf
   } else if (style === 'coins') {
     drawCoin(c, 128, 118, 58);
     outline('COINS', 128, 205, 44, '#ffe98a');
+  } else if (style === 'locked') {
+    // Faded, with a padlock and what it waits for.
+    c.font = `92px ${EMOJI_FONT}`;
+    c.globalAlpha = 0.4;
+    c.fillText(icon, 128, 98);
+    c.globalAlpha = 1;
+    c.font = `56px ${EMOJI_FONT}`;
+    c.fillText('🔒', 186, 132);
+    outline(note.toUpperCase(), 128, 198, 46, '#d6dcea');
   } else {
     c.font = `92px ${EMOJI_FONT}`;
     c.fillStyle = '#ffffff';
@@ -761,21 +793,28 @@ function showView(s: Slot): void {
 
 /**
  * The pale preview of what a pad puts up: there while the pad shows and nothing has been built
- * on it yet. Kept in step on every refresh, since loading a save (and the March's fall back)
- * changes what's built without the pad being walked on.
+ * on it yet, and seen only while the hero is near the pad (updatePads fades it in and out), so
+ * the map isn't dotted with pale shapes of everything not built. Kept in step on every refresh,
+ * since loading a save (and the March's fall back) changes what's built without the pad being
+ * walked on.
  */
 function syncGhost(s: Slot): void {
   const want = !!s.ghost && s.visible && s.stage === 0 && !s.destroyed;
   if (want && !s.ghostMesh) {
-    const gm = new THREE.Mesh(s.ghost!.geo(), Mat.ghost);
+    // Its own material: each preview fades on its own.
+    const gm = new THREE.Mesh(s.ghost!.geo(), Mat.ghost.clone());
     gm.position.set(s.ghost!.x, 0.02, s.ghost!.z);
     gm.rotation.y = s.ghost!.turn ?? 0;
     gm.renderOrder = 4;
+    gm.visible = false;
     scene.add(gm);
     s.ghostMesh = gm;
+    s.ghostA = 0;
   } else if (!want && s.ghostMesh) {
     scene.remove(s.ghostMesh);
+    (s.ghostMesh.material as THREE.Material).dispose();
     s.ghostMesh = null;
+    s.ghostA = 0;
   }
 }
 
@@ -796,6 +835,13 @@ function refreshFace(s: Slot): void {
   const cost = costOf(s);
   const remaining = cost - s.paid;
   const icon = s.destroyed ? '🔨' : s.stages[s.stage]?.icon ?? '';
+  if (s.locked && !s.visible) {
+    const what = waitsFor(s) ?? '';
+    drawFace(v, 'locked', icon, 0, false, what);
+    drawLabel(v, nameOf(s), what.startsWith('keep') ? `Upgrade the keep to level ${what.slice(5)} to hire more` : `More from ${what}`);
+    v.fill.scale.z = 0.001;
+    return;
+  }
   const hold = holdStage(s);
   if (hold) drawFace(v, 'refund', icon, hold.refund?.() ?? 0, true);
   else drawFace(v, s.destroyed ? 'rebuild' : 'buy', icon, remaining, G.coins >= remaining);
@@ -832,12 +878,17 @@ let denied = false;
  * across one on the way somewhere doesn't spend anything. */
 let stillT = 0;
 const SETTLE = 0.3;
+/** A pad's preview shows while the hero is this close to the pad (its label shows from 6.5). */
+const GHOST_NEAR = 6;
 
 export function refreshPads(silent: boolean): void {
   for (const s of slots) {
     const v = shouldShow(s);
+    // A teaser waiting on its next stage stays on show, locked.
+    const lock = !v && !!waitsFor(s);
     if (v && !s.visible) {
       s.visible = true;
+      s.locked = false;
       showView(s);
       if (!silent) {
         if (s.stage === 0 && !s.destroyed && !s.temp) emit('unlock', s);
@@ -845,7 +896,13 @@ export function refreshPads(silent: boolean): void {
       }
     } else if (!v && s.visible) {
       s.visible = false;
-      hideView(s);
+      s.locked = lock;
+      if (lock) showView(s);
+      else hideView(s);
+    } else if (lock !== s.locked) {
+      s.locked = lock;
+      if (lock) showView(s);
+      else if (!s.visible) hideView(s);
     } else syncGhost(s);
   }
 }
@@ -954,7 +1011,7 @@ export function updatePads(dt: number): void {
   for (const s of slots) {
     if (s.cooldown > 0) s.cooldown -= dt;
     if (!s.view) continue;
-    if (s.visible) refreshFace(s);
+    if (s.visible || s.locked) refreshFace(s);
     const near = Math.hypot(hero.x - s.pad.x, hero.z - s.pad.z) < 6.5;
     animView(s.view, dt, near);
   }
@@ -962,8 +1019,15 @@ export function updatePads(dt: number): void {
     const p = v.group.position;
     animView(v, dt, Math.hypot(hero.x - p.x, hero.z - p.z) < 6.5);
   }
+  // Previews show near their pad only.
+  const pulse = 0.22 + Math.sin(G.time * 3) * 0.06;
   for (const s of slots) {
-    if (s.ghostMesh) (s.ghostMesh.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(G.time * 3) * 0.06;
+    const gm = s.ghostMesh;
+    if (!gm) continue;
+    const near = hero.alive && Math.hypot(hero.x - s.pad.x, hero.z - s.pad.z) < GHOST_NEAR;
+    s.ghostA += ((near ? 1 : 0) - s.ghostA) * Math.min(1, dt * 6);
+    gm.visible = s.ghostA > 0.02;
+    (gm.material as THREE.MeshBasicMaterial).opacity = pulse * s.ghostA;
   }
 }
 

@@ -42,7 +42,12 @@ const WORKSHOP_REBUILD = 0.25;
 /** Walls and towers out past the valley mend this share of their health a second in battle, with a workshop. */
 const WORKSHOP_MEND = 0.004;
 
-const scaled = (base: number, r: number): number => Math.round((base * (1 + 0.35 * (r - 1))) / 5) * 5;
+/**
+ * A base's prices go up 80% a land, about as fast as what a wave brings in: whenever a hold
+ * is taken, the whole base costs some four or five waves of income, so it is bought piece by
+ * piece. What saves the most walking (the coins and the soldiers coming up) costs the most.
+ */
+const scaled = (base: number, r: number): number => Math.round((base * (1 + 0.8 * (r - 1))) / 50) * 50;
 
 /** Your base in land r: the hold you took there (if it's still yours). */
 export function baseOf(r: number): Fortress | null {
@@ -305,12 +310,12 @@ function lowerBuilding(v: BaseView, what: string): void {
 }
 
 const KINDS: { what: string; name: string; icon: string; costs: number[]; desc: string[]; at: readonly [number, number] }[] = [
-  { what: 'camp', name: 'Field Camp', icon: '🏕️', costs: [250], desc: ['You come back to life here, not at home'], at: SPOT.camp },
-  { what: 'barracks', name: 'Forward Barracks', icon: '🛡️', costs: [600], desc: ['New soldiers, archers and the warband muster here'], at: SPOT.barracks },
-  { what: 'road', name: 'Road Home', icon: '🛤️', costs: [300], desc: ['Run faster along the road back to the last base'], at: SPOT.road },
-  { what: 'hiring', name: 'Hiring Hall', icon: '👷', costs: [400, 900], desc: ['Two workers gather out here and sell at the trading post', 'Two more workers'], at: SPOT.hiring },
-  { what: 'workshop', name: 'Workshop', icon: '🔨', costs: [500], desc: ['Rebuild out here for a quarter. Walls up here mend in battle'], at: SPOT.workshop },
-  { what: 'wagon', name: 'Supply Wagon', icon: '🐴', costs: [1500], desc: ["The village's coins come up the road: collect them here"], at: SPOT.claim },
+  { what: 'camp', name: 'Field Camp', icon: '🏕️', costs: [900], desc: ['You come back to life here, not at home'], at: SPOT.camp },
+  { what: 'barracks', name: 'Forward Barracks', icon: '🛡️', costs: [3000], desc: ['New soldiers, archers and the warband muster here'], at: SPOT.barracks },
+  { what: 'road', name: 'Road Home', icon: '🛤️', costs: [900], desc: ['Run faster along the road back to the last base'], at: SPOT.road },
+  { what: 'hiring', name: 'Hiring Hall', icon: '👷', costs: [1200, 2600], desc: ['Two workers gather out here and sell at the trading post', 'Two more workers'], at: SPOT.hiring },
+  { what: 'workshop', name: 'Workshop', icon: '🔨', costs: [1800], desc: ['Rebuild out here for a quarter. Walls up here mend in battle'], at: SPOT.workshop },
+  { what: 'wagon', name: 'Supply Wagon', icon: '🐴', costs: [5000], desc: ["The village's coins come up the road: collect them here"], at: SPOT.claim },
 ];
 
 /** The pads of a hold's base (shown once it's taken and the front is at or past it). */

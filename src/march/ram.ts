@@ -1,7 +1,8 @@
 /**
  * Your siege engines. Wheeled out in front of the wall, they roll for a fortress only while the
- * hero walks beside them (no orders: you escort them). Where the road forks, they head for the
- * hold on the hero's side.
+ * hero walks beside them (no orders: you escort them). They keep to the road up the field, round
+ * anything in the way (walls, buildings, traps, war camps), and your people step aside for them.
+ * Where the road forks, they head for the hold on the hero's side.
  *
  *   Battering ram  batters the gate until it gives (with or without the hero once it's there).
  *   Catapult       stops in range and lobs stones: watchtowers first, then the gate (slower than a
@@ -13,13 +14,14 @@ import { scene } from '../engine';
 import { G, type DamageKind, type Target } from '../state';
 import { unitModel, hitPulse, updateLook, makeMesh, type UnitModel } from '../models';
 import * as St from '../structures';
-import { escorts } from '../units';
+import { escorts, soldiers, rangers } from '../units';
 import { hero } from '../hero';
 import { Proj } from '../projectiles';
 import { Bar, boom, burst, puff, text, dust } from '../fx';
 import { Sfx } from '../audio';
-import { angleLerp } from '../util';
+import { angleLerp, clamp } from '../util';
 import type { Fortress } from './fortress';
+import { lineZ } from './layout';
 import { pennantGeo } from './models';
 
 export type SiegeKind = 'ram' | 'catapult';
@@ -46,6 +48,82 @@ export const CATAPULT = {
 
 /** × this per wave past 10, for their health and their blows. */
 const grow = (w: number): number => 1 + 0.1 * Math.max(0, w - 10);
+
+type Pt = { x: number; z: number };
+/** How far along the road ahead an engine steers for (it eases back onto the road from beside it). */
+const LOOK = 3;
+/** Half the width of a trap it rolls round. */
+const TRAP_HALF = 1.7;
+
+/** The road to a hold's gate: up the middle of the field from the wall line, to where it forks short of the fortress, then to the gate. */
+function roadTo(t: Fortress): Pt[] {
+  const h = t.hold;
+  return [{ x: 0, z: lineZ(h.region - 1) }, { x: 0, z: h.s + 8 }, t.gatePoint];
+}
+
+/** The point `look` further along a path than the point on it nearest (x, z). */
+function ahead(path: Pt[], x: number, z: number, look: number): Pt {
+  let bd = Infinity;
+  let bi = 1;
+  let bt = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const L2 = dx * dx + dz * dz;
+    const t = L2 > 0 ? clamp(((x - a.x) * dx + (z - a.z) * dz) / L2, 0, 1) : 1;
+    const d = Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+    if (d < bd) {
+      bd = d;
+      bi = i;
+      bt = t;
+    }
+  }
+  let rem = look;
+  for (let i = bi, t = bt; i < path.length; i++, t = 0) {
+    const a = path[i - 1];
+    const b = path[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const left = len * (1 - t);
+    if (rem <= left || i === path.length - 1) {
+      const k = len > 0 ? Math.min(1, t + rem / len) : 1;
+      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+    }
+    rem -= left;
+  }
+  return path[path.length - 1];
+}
+
+/** Turn a heading round a built trap just ahead (it would roll over the spikes), to the side away from its middle. */
+function steerTraps(x: number, z: number, dx: number, dz: number, r: number): [number, number] {
+  const ax = x + dx * 1.8;
+  const az = z + dz * 1.8;
+  for (const t of St.traps) {
+    if (Math.abs(ax - t.x) >= TRAP_HALF + r || Math.abs(az - t.z) >= TRAP_HALF + r) continue;
+    const lx = -dz;
+    const lz = dx;
+    const side = (t.x - x) * lx + (t.z - z) * lz > 0 ? -1 : 1;
+    const nx = dx * 0.35 + lx * side;
+    const nz = dz * 0.35 + lz * side;
+    const L = Math.hypot(nx, nz) || 1;
+    return [nx / L, nz / L];
+  }
+  return [dx, dz];
+}
+
+/** Off a built trap, the shorter way. */
+function pushOffTraps(e: Pt, r: number): void {
+  for (const t of St.traps) {
+    const dx = e.x - t.x;
+    const dz = e.z - t.z;
+    const px = TRAP_HALF + r - Math.abs(dx);
+    const pz = TRAP_HALF + r - Math.abs(dz);
+    if (px <= 0 || pz <= 0) continue;
+    if (px < pz) e.x += px * (dx >= 0 ? 1 : -1);
+    else e.z += pz * (dz >= 0 ? 1 : -1);
+  }
+}
 
 export class Siege implements Target {
   readonly isStruct = false;
@@ -163,22 +241,53 @@ export class Siege implements Target {
     return null;
   }
 
-  private roll(dt: number, gx: number, gz: number, stopAt: number): void {
-    let dx = gx - this.x;
-    let dz = gz - this.z;
-    const L = Math.hypot(dx, dz);
+  /** Roll along the road toward t's gate, stopping `stopAt` short of it. */
+  private roll(dt: number, t: Fortress, stopAt: number): void {
+    const g = t.gatePoint;
+    const L = Math.hypot(g.x - this.x, g.z - this.z);
     if (L <= stopAt) return;
-    dx /= L;
-    dz /= L;
-    [dx, dz] = St.steer(this.x, this.z, dx, dz, this.r);
+    const c = ahead(roadTo(t), this.x, this.z, LOOK);
+    let dx = c.x - this.x;
+    let dz = c.z - this.z;
+    const cl = Math.hypot(dx, dz);
+    if (cl < 1e-4) return;
+    dx /= cl;
+    dz /= cl;
+    // Round what's in the way: buildings and camps (not the gate it's making for), walls, traps.
+    [dx, dz] = St.steer(this.x, this.z, dx, dz, this.r, `m${t.id}-gate`);
+    [dx, dz] = St.steerWalls(this.x, this.z, dx, dz, this.r);
+    [dx, dz] = steerTraps(this.x, this.z, dx, dz, this.r);
     const speed = this.kind === 'ram' ? RAM.speed : CATAPULT.speed;
     const step = Math.min(L - stopAt, speed * dt);
     this.x += dx * step;
     this.z += dz * step;
+    St.pushOutWalls(this, this.r);
+    pushOffTraps(this, this.r);
     St.pushOut(this, this.r);
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 4));
     this.moving = true;
     if (!G.autotest && Math.random() < dt * 3) dust(this.x - dx * 1.4, this.z - dz * 1.4, 0.6);
+  }
+
+  /** The hero and your soldiers step aside: nobody of yours stands inside it. */
+  private makeRoom(): void {
+    const shove = (u: { x: number; z: number; r: number }) => {
+      const dx = u.x - this.x;
+      const dz = u.z - this.z;
+      const rr = u.r + this.r;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= rr * rr) return;
+      const d = Math.sqrt(d2);
+      if (d < 1e-4) {
+        u.x += rr;
+        return;
+      }
+      u.x = this.x + (dx / d) * rr;
+      u.z = this.z + (dz / d) * rr;
+    };
+    if (hero.alive) shove(hero);
+    for (const s of soldiers) if (s.alive && s.y <= 0.05) shove(s);
+    for (const s of rangers) if (s.alive && s.y <= 0.05) shove(s);
   }
 
   update(dt: number): void {
@@ -215,7 +324,7 @@ export class Siege implements Target {
           this.swingT = 0;
         }
         if (this.swingT >= 0.55 && this.swingT - dt / 0.9 < 0.55) t.batter(RAM.dmg * grow(w));
-      } else if (t && this.escorted) this.roll(dt, t.gatePoint.x, t.gatePoint.z, 0);
+      } else if (t && this.escorted) this.roll(dt, t, 0);
     } else {
       const m = this.mark();
       if (m) {
@@ -230,8 +339,9 @@ export class Siege implements Target {
           this.stones.push({ t: T, hit: () => m.hit(dmg) });
           Sfx.at('launch', this.x, this.z, 0.8);
         }
-      } else if (t && this.escorted) this.roll(dt, t.gatePoint.x, t.gatePoint.z, CATAPULT.range - 1.5);
+      } else if (t && this.escorted) this.roll(dt, t, CATAPULT.range - 1.5);
     }
+    this.makeRoom();
     this.m.group.position.set(this.x, 0, this.z);
     this.m.group.rotation.y = this.facing;
     this.m.anim(dt, this.moving, this.kind === 'ram' ? RAM.speed : CATAPULT.speed, this.swingT);

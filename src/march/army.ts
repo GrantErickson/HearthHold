@@ -1,7 +1,8 @@
 /**
- * The warband: companies of foot soldiers raised at home who follow the hero everywhere (they're
- * never posted on a wall). They muster at the barracks, or the forward barracks once there is one
- * (base.ts), and fallen ones are replaced between waves. Siege engines are in ram.ts.
+ * The warband: companies of foot soldiers raised at home who go wherever the hero goes out past
+ * the wall, and hold the front's gate while he's back inside (they're never posted on a wall).
+ * They muster at the barracks, or the forward barracks once there is one (base.ts), and fallen
+ * ones are replaced between waves. Siege engines are in ram.ts.
  */
 import { G } from '../state';
 import { PadKit } from '../pads';
@@ -23,7 +24,7 @@ export function defineArmy(): void {
       icon: '⚔️',
       cost,
       req: i === 0 ? { wave: 8 } : { keep: 3 + i },
-      desc: i === 0 ? 'Four soldiers who follow you everywhere, never posted on the wall' : 'Four more for your warband',
+      desc: i === 0 ? 'Four soldiers who march out with you, and hold the gate when you go home' : 'Four more for your warband',
       buy: () => {
         MS.companies = i + 1;
         // Loading a game musters them after everything else is back.

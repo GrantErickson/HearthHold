@@ -9,7 +9,7 @@ import { Env } from './env';
 import * as St from './structures';
 import { initSlots, reservedRects, makeStaticPad, updatePads, refreshPads, redrawPadText, slots } from './pads';
 import { heroInit, heroUpdate, hero, maxHp } from './hero';
-import { Units, enemies, Sally } from './units';
+import { Units, enemies, soldiers, Sally } from './units';
 import { Proj } from './projectiles';
 import { Waves } from './waves';
 import { updateFX, updateTexts, burst, clearTexts, renderFX, warmFX, fxSampleMaterials, boom, erupt, shatter, warnCircle } from './fx';
@@ -284,7 +284,7 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback };
+  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, soldiers, Sally, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, insiderHash, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback };
 }
 
 /** Insiders: start at a later wave with a base built from a typical run's income. */

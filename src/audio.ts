@@ -609,7 +609,7 @@ const defs: Record<SfxName, Def> = {
       noise(V, 0.05, 0.12 * v, { f: 900, q: 1.2 });
     },
   },
-  /** A rallying horn call: the garrison follows the hero out. */
+  /** A rallying horn call: the garrison comes out to fight beside the hero. */
   rally: {
     wet: 0.4, vary: 0,
     play: (V, v) => {

@@ -256,7 +256,7 @@ on('threat', (arg) => {
       text(hero.x, 3.2, hero.z, 'With me!', 'gold', 1.2);
       if (!G.flags.tipSally) {
         G.flags.tipSally = true;
-        UI.toast('⚔️ Your soldiers follow you out. Go back inside and they return to the wall.');
+        UI.toast("⚔️ Your soldiers come out to fight beside you. When it's quiet again, they go back to the wall.");
       }
       break;
     case 'campDown':

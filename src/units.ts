@@ -1235,24 +1235,41 @@ function hopY(x: number, z: number, r: number): number {
 export { hopY as wallHop };
 
 /**
- * The garrison follows the hero out past the wall and comes home when he does.
- * No orders to give: where the hero goes, the soldiers go.
+ * No orders to give. `out`: the hero is out past the wall (the March's warband goes with him).
+ * `active`: the garrison has come out to fight beside him, which it does while there are foes
+ * about him out there; once it has been quiet round him a few seconds, it goes back to the wall.
  */
-export const Sally = { active: false, cool: 0 };
+export const Sally = { active: false, out: false, cool: 0, calm: 0 };
+/** Soldiers in the warband (they hold the front's gate in a row this long). */
+let bandN = 0;
+/** Foes this close to the hero (a camp this close to its edge) call the garrison out. */
+const SALLY_NEAR = 14;
+const SALLY_CAMP = 16;
+/** Seconds of quiet round him before the garrison goes home. */
+const SALLY_CALM = 4;
+
+function fightNear(x: number, z: number): boolean {
+  for (const e of enemies) if (e.alive && e.emergeT <= 0 && e.flyH < 4 && Math.hypot(e.x - x, e.z - z) < SALLY_NEAR) return true;
+  return !!campNear(x, z, SALLY_CAMP);
+}
 
 function updateSally(dt: number): void {
   if (Sally.cool > 0) Sally.cool -= dt;
   const inGame = G.phase === 'wave' || G.phase === 'build';
   const depth = L.depth(hero.x, hero.z);
+  if (!Sally.out) Sally.out = inGame && hero.alive && depth < -1.6;
+  else if (!inGame || !hero.alive || depth > 0.8) Sally.out = false;
+  const fight = Sally.out && fightNear(hero.x, hero.z);
+  Sally.calm = fight ? SALLY_CALM : Math.max(0, Sally.calm - dt);
   if (!Sally.active) {
-    if (inGame && hero.alive && depth < -1.6) {
+    if (fight) {
       Sally.active = true;
-      if (soldiers.some((s) => s.alive) && Sally.cool <= 0) {
+      if (soldiers.some((s) => s.alive && !s.band) && Sally.cool <= 0) {
         Sally.cool = 14;
         emit('threat', { kind: 'sally' });
       }
     }
-  } else if (!inGame || !hero.alive || depth > 0.8) Sally.active = false;
+  } else if (!Sally.out || Sally.calm <= 0) Sally.active = false;
 }
 
 export class Soldier implements Target {
@@ -1274,7 +1291,7 @@ export class Soldier implements Target {
   post: Post;
   /** Place in the escort ring while following the hero. */
   slot = 0;
-  /** A company of the hero's warband (the March North's): follows him everywhere, never posted on a wall. */
+  /** A company of the hero's warband (the March North's): goes wherever he goes out past the wall, and holds the gate of the front while he's back inside. Never posted on a wall. */
   band = false;
   target: Enemy | Breakable | null = null;
   atkT = 0;
@@ -1307,6 +1324,17 @@ export class Soldier implements Target {
 
   get aimY(): number {
     return this.y + 1.1;
+  }
+
+  /** Out with the hero (the garrison when it has come out to fight, the warband whenever he's out). */
+  private get out(): boolean {
+    return this.band ? Sally.out : Sally.active;
+  }
+
+  /** Where it stands when not out with him: its post, or (the warband) in a row behind the front's gate. */
+  private home(): { x: number; z: number } {
+    if (!this.band) return this.post;
+    return { x: L.park.x + (this.slot - (bandN - 1) / 2) * 1.15, z: L.park.z + 1.1 };
   }
 
   refreshStats(): void {
@@ -1367,7 +1395,7 @@ export class Soldier implements Target {
       }
       return best;
     }
-    if (Sally.active || this.band) {
+    if (this.out) {
       // Out with the hero: fight whatever is around him, then tear down the camp.
       for (const e of enemies) {
         if (!e.alive || e.flying || e.emergeT > 0 || e.climbT > 0) continue;
@@ -1380,10 +1408,11 @@ export class Soldier implements Target {
       }
       return best ?? campNear(hero.x, hero.z, 7);
     }
+    const home = this.home();
     for (const e of enemies) {
       if (!e.alive || e.flying) continue;
       const ds = Math.hypot(e.x - this.x, e.z - this.z);
-      const dp = Math.hypot(e.x - this.post.x, e.z - this.post.z);
+      const dp = Math.hypot(e.x - home.x, e.z - home.z);
       if (dp > CFG.soldier.engage && ds > 3.5) continue;
       // Behind a standing wall they can only reach the ones hammering at it.
       const w = St.wallBetween(this.x, this.z, e.x, e.z);
@@ -1413,8 +1442,8 @@ export class Soldier implements Target {
     const oz = this.z;
     this.x += dx * step;
     this.z += dz * step;
-    // Unless they're following the hero out, the garrison stays behind a standing wall (one their post is behind).
-    if (!this.ranged && !Sally.active && !this.band) St.keepInside(this, this.r, ox, oz, this.post);
+    // Unless they're out with the hero, soldiers stay behind a standing wall (one their post is behind).
+    if (!this.ranged && !this.out) St.keepInside(this, this.r, ox, oz, this.home());
     St.pushOut(this, this.r);
     this.facing = angleLerp(this.facing, Math.atan2(dx, dz), Math.min(1, dt * 10));
     this.moving = true;
@@ -1504,7 +1533,7 @@ export class Soldier implements Target {
       this.place(dt);
       return;
     }
-    const out = Sally.active || this.band;
+    const out = this.out;
     // Too far behind the hero: drop everything and catch up.
     const lagging = out && Math.hypot(this.x - hero.x, this.z - hero.z) > 13;
     if (t && !lagging) {
@@ -1529,10 +1558,11 @@ export class Soldier implements Target {
       // The warband gets its breath back inside the walls.
       if (this.band && L.depth(this.x, this.z) > 0) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
     } else {
-      const home = L.depth(this.x, this.z);
-      if (Math.hypot(this.post.x - this.x, this.post.z - this.z) > 0.3) this.moveToward(this.post.x, this.post.z, dt, home < 0);
+      const inside = L.depth(this.x, this.z);
+      const spot = this.home();
+      if (Math.hypot(spot.x - this.x, spot.z - this.z) > 0.3) this.moveToward(spot.x, spot.z, dt, inside < 0 || this.band);
       else this.facing = angleLerp(this.facing, this.post.face, Math.min(1, dt * 5));
-      if (home > 0) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
+      if (inside > 0) this.hp = Math.min(this.maxHp, this.hp + 5 * dt);
     }
     this.y = hopY(this.x, this.z, this.r);
     this.place(dt);
@@ -1927,6 +1957,7 @@ export const Units = {
     // The warband takes the places nearest the hero; the garrison rings round it when it comes out too.
     let slot = 0;
     for (const s of soldiers) if (s.alive && s.band) s.slot = slot++;
+    bandN = slot;
     for (const s of soldiers) if (s.alive && !s.band) s.slot = slot++;
     updateList(soldiers, dt);
     updateList(rangers, dt);

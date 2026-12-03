@@ -172,7 +172,9 @@ export class Region {
       for (const k of ['camp', 'barracks', 'road', 'hiring', 'workshop', 'wagon']) this.ids.push(h.id + k);
     }
 
-    // Siege engines for this fortress: built behind the middle of the line in front of it, wheeled out past it.
+    // Siege engines for this fortress: built behind the middle of the line in front of it, wheeled
+    // out past it and past the traps in front of it (the road runs over a spike pit there), beside
+    // the road and clear of an outpost's inner wall.
     const front = lineZ(r - 1);
     for (const [kind, x, icon, name, desc] of [
       ['ram', 0, '🐏', 'Battering Ram', 'Breaks the fortress gate. Rolls while you walk beside it'],
@@ -181,7 +183,7 @@ export class Region {
       const sid = id(kind);
       this.def({
         id: sid, temp: true, group: 'Army', pad: { x, z: front + 2.4 },
-        stages: [{ name, icon, cost: siegeCost(kind, r), desc, buy: () => void MS.siege.push(rollOut(kind, x, front - 3.6, () => this.forts)) }],
+        stages: [{ name, icon, cost: siegeCost(kind, r), desc, buy: () => void MS.siege.push(rollOut(kind, kind === 'ram' ? 0 : -2.6, front - 10.5, () => this.forts)) }],
       });
       getSlot(sid)!.hide = () =>
         MS.front !== r - 1 || !this.forts.some((f) => f.state === 'standing') || MS.siege.some((e) => e.alive && e.kind === kind) || (kind === 'catapult' && r < 2);
