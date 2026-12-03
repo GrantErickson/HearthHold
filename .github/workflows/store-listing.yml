@@ -1,0 +1,82 @@
+# Uploads the store listings in store/ (text, screenshots, the Play feature graphic and icon) to App Store Connect and
+# Google Play. It doesn't upload builds (Capawesome does) or submit anything for review. Run it by hand: Actions →
+# Store listing → Run workflow, or `gh workflow run store-listing.yml -f store=both`. Setup: store/README.md.
+name: Store listing
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Which store to update
+        type: choice
+        options: [both, app-store, google-play]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  app-store:
+    if: inputs.store != 'google-play'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install fastlane
+        run: gem install fastlane --no-document
+      - name: App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          test -n "$ASC_KEY_ID" && test -n "$ASC_ISSUER_ID" && test -n "$ASC_KEY_P8" || { echo "::error::Add the ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 secrets (store/README.md)"; exit 1; }
+          node -e 'require("fs").writeFileSync("asc-key.json", JSON.stringify({ key_id: process.env.ASC_KEY_ID, issuer_id: process.env.ASC_ISSUER_ID, key: process.env.ASC_KEY_P8, in_house: false }))'
+      - name: Upload the listing
+        run: |
+          fastlane deliver \
+            --api_key_path asc-key.json \
+            --app_identifier net.micapeak.HearthHold \
+            --app_version "$(node -p 'require("./package.json").version')" \
+            --metadata_path store/ios/metadata \
+            --screenshots_path store/ios/screenshots \
+            --overwrite_screenshots true \
+            --skip_binary_upload true \
+            --skip_app_version_update false \
+            --run_precheck_before_submit false \
+            --submit_for_review false \
+            --automatic_release false \
+            --force true
+      - if: always()
+        run: rm -f asc-key.json
+
+  google-play:
+    if: inputs.store != 'app-store'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install fastlane
+        run: gem install fastlane --no-document
+      - name: Play service account
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$PLAY_SERVICE_ACCOUNT_JSON" || { echo "::error::Add the PLAY_SERVICE_ACCOUNT_JSON secret (store/README.md)"; exit 1; }
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > play-key.json
+      - name: Upload the listing
+        run: |
+          fastlane supply \
+            --json_key play-key.json \
+            --package_name net.micapeak.HearthHold \
+            --metadata_path store/android/metadata \
+            --skip_upload_apk true \
+            --skip_upload_aab true \
+            --skip_upload_changelogs true \
+            --sync_image_upload true
+      - if: always()
+        run: rm -f play-key.json
