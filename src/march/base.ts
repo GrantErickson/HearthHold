@@ -13,6 +13,7 @@
  * front falls back a line (march.ts) and what was built here lies in ruins until it's retaken.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { scene } from '../engine';
 import { G, addCoins, type DamageKind, type ResType } from '../state';
 import { CFG } from '../config';
@@ -27,7 +28,7 @@ import { Sfx } from '../audio';
 import { emit } from '../events';
 import { makeMesh, tentGeo, fireGeo, barracksGeo, smithGeo, lodgeGeo, cartGeo } from '../models';
 import type { Seat } from '../hooks';
-import { SPOT, holdAt, lineZ } from './layout';
+import { FORT_DEPTH, SPOT, holdAt, lineZ, type Hold } from './layout';
 import { MS, regionOf } from './state';
 import type { Fortress } from './fortress';
 
@@ -175,14 +176,37 @@ export function rebuildShare(id: string): number | null {
   return s && s.pad.z < lineZ(0) - 1 ? WORKSHOP_REBUILD : null;
 }
 
-/** Where land r's road runs: from its base back to the one before it (or the village). */
-function roadEnds(f: Fortress): [{ x: number; z: number }, { x: number; z: number }] {
-  const prev = baseOf(f.hold.region - 1);
-  const a = holdAt(f.hold, 0, 6);
-  const b = prev ? holdAt(prev.hold, 0, 6) : { x: 0, z: 4 };
-  return [a, b];
+type Pt = { x: number; z: number };
+/** Where the valley's road meets the plaza. */
+const PLAZA: Pt = { x: 0, z: -3 };
+
+/** The hold taken in land r (the one the road from land r + 1 leads back to). */
+function holdTaken(r: number): Hold {
+  const holds = regionOf(r)!.holds;
+  return holds.find((h) => h.side === (MS.chose[r] ?? 0)) ?? holds[0];
 }
-function distToSeg(x: number, z: number, a: { x: number; z: number }, b: { x: number; z: number }): number {
+
+/**
+ * Where land r's road home runs: along the road on the ground, from its base out of the gate, down
+ * its branch to where the road forks, down the middle of the field and through the line, then up
+ * the road behind the fortress before into that base (or on down to the village, from the first).
+ * Laid out from the map and the holds taken at the forks, not from which bases are held: loading
+ * a game replays the purchases before the fortresses are taken again.
+ */
+function roadPath(f: Fortress): Pt[] {
+  const h = f.hold;
+  const r = h.region;
+  const pts: Pt[] = [holdAt(h, 0, 6), { x: h.cx, z: h.s + 1 }];
+  if (h.side) pts.push({ x: 0, z: h.s + 8 });
+  if (r === 1) {
+    pts.push(PLAZA);
+    return pts;
+  }
+  const back = holdTaken(r - 1);
+  pts.push({ x: 0, z: lineZ(r - 1) + 1 }, { x: back.cx, z: back.n }, holdAt(back, 0, FORT_DEPTH - 4));
+  return pts;
+}
+function distToSeg(x: number, z: number, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const L2 = dx * dx + dz * dz;
@@ -192,9 +216,9 @@ function distToSeg(x: number, z: number, a: { x: number; z: number }, b: { x: nu
 /** Faster along a road you've built. */
 export function speedAt(x: number, z: number): number {
   for (const f of bases()) {
-    if (!has(f, 'road')) continue;
-    const [a, b] = roadEnds(f);
-    if (distToSeg(x, z, a, b) < ROAD_REACH) return ROAD_SPEED;
+    const pts = has(f, 'road') ? views.get(f.id)?.road : null;
+    if (!pts) continue;
+    for (let i = 1; i < pts.length; i++) if (distToSeg(x, z, pts[i - 1], pts[i]) < ROAD_REACH) return ROAD_SPEED;
   }
   return 1;
 }
@@ -217,6 +241,8 @@ interface BaseView {
   built: Map<string, Built>;
   workers: Worker[];
   sellT: number;
+  /** The way the road home runs, while it's built. */
+  road: Pt[] | null;
 }
 const views = new Map<string, BaseView>();
 
@@ -276,16 +302,24 @@ function raiseBuilding(v: BaseView, what: string, lv: number): void {
       break;
     }
     case 'road': {
-      const [a, b] = roadEnds(v.f);
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      const ang = Math.atan2(b.x - a.x, b.z - a.z);
+      // Paving laid over the dirt road, its edging first: a strip down each stretch, rounded at the bends.
+      const pts = roadPath(v.f);
+      v.road = pts;
       const objs: THREE.Object3D[] = [];
-      for (const [w, col, y] of [[3.6, 0xa88b5c, 0.02], [2.8, 0xc9a874, 0.03]] as const) {
+      for (const [w, col, y] of [[3.2, 0x8f8574, 0.02], [2.5, 0xbcb19c, 0.03]] as const) {
+        const parts: THREE.BufferGeometry[] = [];
+        pts.forEach((b, i) => {
+          parts.push(new THREE.CircleGeometry(w / 2, 14).rotateX(-Math.PI / 2).translate(b.x, 0, b.z));
+          if (!i) return;
+          const a = pts[i - 1];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len < 0.01) return;
+          parts.push(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).rotateY(Math.atan2(b.x - a.x, b.z - a.z)).translate((a.x + b.x) / 2, 0, (a.z + b.z) / 2));
+        });
         const mat = new THREE.MeshLambertMaterial({ color: col, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len), mat);
-        m.rotation.order = 'YXZ';
-        m.rotation.set(-Math.PI / 2, ang, 0);
-        m.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+        const m = new THREE.Mesh(mergeGeometries(parts), mat);
+        for (const p of parts) p.dispose();
+        m.position.y = y;
         m.receiveShadow = true;
         scene.add(m);
         objs.push(m);
@@ -307,6 +341,7 @@ function lowerBuilding(v: BaseView, what: string): void {
     for (const w of v.workers) w.dispose();
     v.workers.length = 0;
   }
+  if (what === 'road') v.road = null;
 }
 
 const KINDS: { what: string; name: string; icon: string; costs: number[]; desc: string[]; at: readonly [number, number] }[] = [
@@ -354,6 +389,7 @@ function viewOf(f: Fortress): BaseView {
       built: new Map(),
       workers: [],
       sellT: 0,
+      road: null,
     };
     v.trade.show(false);
     v.coins.show(false);

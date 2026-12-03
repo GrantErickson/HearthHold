@@ -615,13 +615,13 @@ soldiers coming up), and prices go up 80% a land, about as fast as income does.
 | Trading post | free | Turns what the hero carries straight into coins (full price) |
 | Field Camp | 900 | The hero comes back to life here, not at home (the furthest north wins) |
 | Forward Barracks | 3000 | New soldiers, archers and the warband muster here |
-| Road Home | 900 | The hero (and whoever runs with him) moves 1.6× along the road to the base before |
+| Road Home | 900 | Paves the road back to the base before (out of the gate, down its branch of a fork, down the field and in behind that base's hall; from the first land, down to the plaza): the hero, and whoever runs with him, moves 1.6× along it |
 | Hiring Hall | 1200, 2600 | Two workers a level gather out here and sell at the trading post |
 | Workshop | 1800 | Ruins out past the valley rebuild for a quarter; walls and towers there mend 0.4%/s in battle |
 | Supply Wagon | 5000 | The village's coin pile can be collected here |
 
 Each puts up a building beside its pad (camp tent, barracks, lodge, smithy,
-cart, or the road itself).
+cart, or the paving).
 
 ### Out on the fields
 
