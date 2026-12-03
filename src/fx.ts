@@ -381,12 +381,16 @@ const flatGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const scorchL = new Layer(
   48,
   () => {
-    // ground × (1 − darkness × strength): the mark only ever darkens what's under it.
+    // ground × (1 − darkness × strength): the mark only ever darkens what's under it. Its alpha is
+    // left alone: the canvas has an alpha channel, and a mark that cleared it let the page show
+    // through as a white square wherever nothing after it (the bloom) wrote alpha back.
     const mat = new THREE.MeshBasicMaterial({ map: scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     mat.blending = THREE.CustomBlending;
     mat.blendEquation = THREE.AddEquation;
     mat.blendSrc = THREE.ZeroFactor;
     mat.blendDst = THREE.OneMinusSrcColorFactor;
+    mat.blendSrcAlpha = THREE.ZeroFactor;
+    mat.blendDstAlpha = THREE.OneFactor;
     const m = new THREE.InstancedMesh(flatGeo, mat, 48);
     m.renderOrder = 2;
     return m;
