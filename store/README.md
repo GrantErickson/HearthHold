@@ -1,45 +1,37 @@
 # Store listings
 
 Everything the App Store and Google Play listings need, for **HearthHold: Ember Siege**
-(`net.micapeak.HearthHold`). The text and images upload with one workflow; a few answers
-can only be given in each console, and they are written out below so they match the app
-and the [privacy policy](https://granterickson.github.io/HearthHold/privacy.html).
+(`net.micapeak.HearthHold`): the text and images for each console's listing, and the answers
+each console asks for, written out below so they match the app and the
+[privacy policy](https://granterickson.github.io/HearthHold/privacy.html).
 
 | Path | What |
 | --- | --- |
-| `ios/metadata/en-US/` | Name, subtitle, promotional text, description, keywords, what's new, support / marketing / privacy URLs |
+| `ios/metadata/en-US/` | Name, subtitle, promotional text, description, keywords, support and privacy URLs |
 | `ios/metadata/` | Copyright, category (Games: Strategy, Action), review contact and notes |
 | `ios/screenshots/en-US/` | 6 iPhone 6.9" (1290×2796) and 6 iPad 13" (2048×2732) |
 | `android/metadata/en-US/` | Title, short and full description, release notes |
 | `android/metadata/en-US/images/` | Icon 512², feature graphic 1024×500, 6 phone (1080×1920), 6 7" tablet (1200×1920), 6 10" tablet (1600×2560) |
 
-The layout is fastlane's (`deliver` for Apple, `supply` for Google), so the files can also be
-dragged into the consoles by hand. The screenshots are real play, captured from the game in
+Each file is one console field (the layout is fastlane's: `deliver` for Apple, `supply` for
+Google, if a tool ever uploads them). The screenshots are real play, captured from the game in
 Chrome at each device's size, with a caption above.
 
-## Uploading
+## Who uploads what
 
-`.github/workflows/store-listing.yml` uploads it all (no build, no submission). Run it from
-Actions → *Store listing* → *Run workflow*, or:
+- **Builds**: Capawesome builds, signs and publishes them to TestFlight / App Store Connect and
+  Play Console ([docs/native-app-capawesome.md](../docs/native-app-capawesome.md)). Google
+  Play's API can't take an app's very first bundle: upload the first `.aab` by hand in Play
+  Console, and Capawesome can publish after that.
+- **Listings**: entered and kept up in each console from the files here. When the listing
+  changes, change the files too, so they stay the record of what's live.
 
-```sh
-gh workflow run store-listing.yml -f store=both     # or app-store / google-play
-```
+There is no `release_notes.txt` (*What's New*) for Apple yet: App Store Connect doesn't take
+one on an app's first version. For each update, add
+`ios/metadata/en-US/release_notes.txt` and update `android/metadata/en-US/changelogs/default.txt`.
 
-It needs these repository secrets (Settings → Secrets and variables → Actions), once:
-
-- **App Store Connect**: an API key with the *App Manager* role (App Store Connect → Users and
-  Access → Integrations → App Store Connect API → +). `ASC_KEY_ID` (the key id),
-  `ASC_ISSUER_ID` (above the keys list) and `ASC_KEY_P8` (the whole downloaded `.p8` file,
-  with its BEGIN/END lines).
-- **Google Play**: a service account. In Google Cloud, enable the *Google Play Android
-  Developer API*, create a service account and a JSON key for it; in Play Console → Users
-  and permissions, invite its email with *Manage store presence* for HearthHold.
-  `PLAY_SERVICE_ACCOUNT_JSON` is the whole JSON key file.
-
-The app has to exist in both consoles first (it does in App Store Connect, from TestFlight).
-On Google Play, the listing can be edited through the API once the app has been created in
-Play Console.
+There's no marketing URL either, and nothing in the listings or the support page links to
+the web version of the game, so the store apps don't point players at it.
 
 ## Things only the consoles take
 
@@ -74,7 +66,8 @@ the console (Apple requires one and it isn't written here).
 ### Google Play Console
 
 **Store settings**: category *Games → Strategy*; tags *Tower defense*, *Strategy*, *Casual*;
-contact email `grant@micapeak.net`, website `https://granterickson.github.io/HearthHold/`.
+contact email `grant@micapeak.net`, website `https://granterickson.github.io/HearthHold/support.html`
+(the support page, not the game).
 
 **App content**:
 

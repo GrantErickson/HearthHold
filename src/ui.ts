@@ -185,7 +185,7 @@ function renderChoices(): void {
 const JUMP_KEY = 'hearthold-jump';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
-const INSIDER_LABEL: Record<InsiderSource, string> = { dev: ' · test build' };
+const INSIDER_LABEL: Record<InsiderSource, string> = { dev: ' · test build', testflight: ' · TestFlight' };
 
 /** Show or hide the insider tools to match insiderSource(). */
 function refreshInsider(): void {

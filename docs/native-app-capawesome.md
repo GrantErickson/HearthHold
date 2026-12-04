@@ -131,10 +131,12 @@ Turn on auto-build for `main` in the console if every push should build.
 ## 6. Publish
 
 Download the `.aab` / `.ipa` from the build, or turn on store publishing in the
-console to send builds to Play Console and App Store Connect / TestFlight.
+console to send builds to Play Console and App Store Connect / TestFlight. Google
+Play's API can't take an app's very first bundle: upload the first `.aab` by hand
+in Play Console; Capawesome can publish every one after that.
 
 The listings (text, screenshots, the Play feature graphic) are in `store/`, with
-a workflow that uploads them and the privacy, age-rating and Data safety answers
+the privacy, age-rating and Data safety answers
 written out: [store/README.md](../store/README.md). The store
 name is **HearthHold: Ember Siege** (23 characters; both stores allow 30). On
 the home screen the app is just **HearthHold** (`appName` in
@@ -149,21 +151,25 @@ anywhere to move, buttons for the abilities).
 
 ## Test tools and TestFlight
 
-The main menu's *Skip ahead* panel (start at any wave, with any base) is only on
-the dev server and on the website with `?debug`
+The main menu's *Skip ahead* panel (start at any wave, with any base) shows on
+the dev server, on the website with `?debug`
 (<https://granterickson.github.io/HearthHold/?debug>, which works in a phone's
-browser too). The store apps never show it, TestFlight included: App Review
-installs builds the way TestFlight does, so a test panel there would read as a
-hidden feature (guideline 2.3.1). Players get their own, smaller skip after
-holding all 100 waves (*Start further on*, `src/unlocks.ts`).
+browser too) and in TestFlight installs of the iPhone and iPad app. App Store
+and Google Play installs never show it. Players get their own, smaller skip
+after holding all 100 waves (*Start further on*, `src/unlocks.ts`).
 
-`GameViewController` in `ios/App/App/SceneDelegate.swift` still checks the
-install's receipt: TestFlight and Xcode installs have a `sandboxReceipt`, App
-Store installs never do. For those it sets `window.hearthholdChannel =
-'testflight'` before the game loads, and the play stats carry `channel:
-testflight`, so testers' (and App Review's) play doesn't count as players'. The
-check is local: no network, no StoreKit call. Xcode may warn that
+`GameViewController` in `ios/App/App/SceneDelegate.swift` checks the install's
+receipt: TestFlight and Xcode installs have a `sandboxReceipt`, App Store
+installs never do. For those it sets `window.hearthholdChannel = 'testflight'`
+before the game loads; the game shows the panel (marked *TestFlight*) and the
+play stats carry `channel: testflight`, so testers' play doesn't count as
+players'. The check is local: no network, no StoreKit call. Xcode may warn that
 `appStoreReceiptURL` is deprecated (iOS 18); it still works.
+
+App Review installs builds the way TestFlight does, so reviewers see the panel
+too. The review notes (`store/ios/metadata/review_information/notes.txt`)
+describe it, so it isn't a hidden feature (guideline 2.3.1). Keep that
+paragraph in the notes for as long as the panel shows on TestFlight.
 
 ## Locally (optional)
 

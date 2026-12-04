@@ -28,7 +28,10 @@ export interface StatsProject {
 }
 
 /** The PostHog project the stats go to. null: no stats are sent. */
-export const STATS: StatsProject | null = null;
+export const STATS: StatsProject | null = {
+  host: 'https://us.i.posthog.com',
+  key: 'phc_oCJdYVjgCJy58mBeCJSLn8f9qpViyvrAsVXMYLaYUEn5',
+};
 
 let project: StatsProject | null = STATS;
 

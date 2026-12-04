@@ -556,7 +556,7 @@ export interface DiffDef {
  */
 export const DIFFS: DiffDef[] = [
   {
-    name: 'Storybook', icon: '🧸', blurb: 'A gentle stroll for young heroes and anyone still learning the controls. Soft, slow enemies, no ambushes, lots of coins and time.',
+    name: 'Storybook', icon: '🧸', blurb: 'A gentle stroll for budding heroes and anyone still learning the controls. Soft, slow enemies, no ambushes, lots of coins and time.',
     hp: 0.5, dmg: 0.5, hurt: 0.6, speed: 0.85, count: 0.8, coins: 1.35, build: 1.35, elite: 0.3, tunnels: 0, camps: -3, ward: 0.5, steal: 0.4,
   },
   {

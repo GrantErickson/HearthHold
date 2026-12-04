@@ -2,7 +2,9 @@ No account or login: everything is playable from the first launch, and offline.
 
 How to play: drag anywhere to move. The hero chops, mines and fights automatically when close; stop on a build pad to pay for it. A short tutorial runs at the start. The main menu has two games: Play (the 100-wave siege) and The March North.
 
-"Start further on" (a new game at a later act) appears on the main menu only after a player has held all 100 waves. There are no hidden features or codes.
+"Start further on" (a new game at a later act) appears on the main menu only after a player has held all 100 waves.
+
+Test panel: builds installed from TestFlight, including the build you review, show a "Skip ahead" panel at the bottom of the main menu, marked "insiders only · TestFlight". It lets our testers start at any wave. App Store installs never show it (the app checks for a sandbox receipt, on the device). Feel free to use it to reach later waves. There are no other hidden features and no codes.
 
 Network: the app sends anonymous play stats (a random install ID made by the app, no device or advertising identifiers; switch in the pause menu, "Share play stats") and, only when the player presses Send, feedback to a Google Form. No ads, no in-app purchases, no tracking, so no ATT prompt.
 

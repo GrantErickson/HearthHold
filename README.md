@@ -37,7 +37,7 @@ browser, in the carry-and-build style of mobile base-builder ads. No ads.
 - **Hold all 100 waves** and the main menu lets you start new sieges further
   on, at the head of Act II, III, IV or V.
 - **Five difficulties**, picked on the main menu or the pause menu: 🧸
-  Storybook (a gentle stroll for young heroes), 🛡️ Squire, ⚔️ Knight (the
+  Storybook (a gentle stroll for budding heroes), 🛡️ Squire, ⚔️ Knight (the
   standard siege), 🔥 Veteran and 💀 Nightmare (almost impossible). Cruise
   through several waves and the game offers a harder siege (once, if you say
   no); lose the same wave twice and it offers an easier retry.
@@ -132,16 +132,15 @@ in SPEC §12; there's no SDK, just PostHog's HTTP batch API from
 (*Share play stats*), and test mode, the autotest bot and the dev server never
 send.
 
-To turn it on:
+The project is on PostHog's US cloud; `STATS` in `src/stats.ts` holds its host
+and **Project API key** (`phc_…`, a public key made to ship in apps; it can send
+events but not read them). In the project's settings, **Discard client IP data**
+must stay on: the privacy policy says we don't keep IP addresses or the location
+they imply. To send to another project, change `STATS`; set it to `null` to send
+nothing.
 
-1. Make a free PostHog account and a project (EU or US cloud).
-2. In the project's settings, turn on **Discard client IP data** (the privacy
-   policy says we don't keep IP addresses or the location they imply).
-3. Set `STATS` in `src/stats.ts` to the host (`https://us.i.posthog.com` or
-   `https://eu.i.posthog.com`) and the **Project API key** (`phc_…`; it's a
-   public key, made to ship in apps), then build.
-4. Check it: open the game with `?debug&stats`, play a wave, and watch the
-   events arrive in PostHog's *Activity*.
+To check it: open the game with `?debug&stats`, play a wave, and watch the
+events arrive in PostHog's *Activity*.
 
 Useful insights to set up: unique users per day (`app_open`), a funnel of
 `first_wave` → `wave_end` with wave ≥ 10, 20, … 100 (how far people get),
@@ -200,8 +199,8 @@ and retention on `app_open`.
 | `src/feedback.ts`                                | Player feedback to a Google Form: the form, what's sent, the offline outbox |
 | `src/stats.ts`                                   | Anonymous play stats to PostHog: what's tracked, the off switch, the offline outbox |
 | `src/unlocks.ts`                                 | What a device has earned: holding all 100 waves unlocks *Start further on* |
-| `src/insider.ts`                                 | Who sees the test panel (the dev server and `?debug`)                     |
-| `store/`, `.github/workflows/store-listing.yml`  | App Store and Google Play listings (text, screenshots) and their upload (store/README.md) |
+| `src/insider.ts`                                 | Who sees the test panel (the dev server, `?debug` and TestFlight)         |
+| `store/`                                         | App Store and Google Play listings (text, screenshots) and the console answers (store/README.md) |
 | `public/privacy.html`, `public/support.html`     | The privacy policy and support pages the store listings link to           |
 | `ios/`, `android/`, `capacitor.config.json`       | The native app projects (Capacitor 8)                                     |
 | `capawesome.config.json`, `scripts/app-version.mjs` | Capawesome Cloud build commands; writes version and build numbers      |
@@ -229,11 +228,12 @@ and retention on `app_open`.
   `http://localhost:5173/?wave=61&base=strong&god`. In game, `J` skips another
   10 waves, `N` starts the wave, `K` kills everything; the keys are listed
   bottom-left. On the published site, add `?debug` to get the same tools.
-- **Testers** get the same panel on the website with `?debug`
-  (<https://granterickson.github.io/HearthHold/?debug>), which works in a
-  phone's browser too. The store apps never show it, TestFlight included: App
-  Review installs builds the way TestFlight does, and a test panel there reads
-  as a hidden feature (`src/insider.ts`).
+- **Testers** get the same panel in TestFlight installs of the iPhone and iPad
+  app, and on the website with `?debug`
+  (<https://granterickson.github.io/HearthHold/?debug>, which works in a phone's
+  browser too). App Store and Google Play installs never show it. App Review
+  sees it, because it installs builds the way TestFlight does; the review notes
+  say so (`src/insider.ts`).
 - `/?debug` enables cheat keys; `/?debug&preset=60&fight=20` plays the first 60
   waves with the bot instead (slower, but the base shows battle damage). See
   SPEC §13.

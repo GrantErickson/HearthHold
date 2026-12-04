@@ -457,8 +457,8 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
 
 ## 13. Debug and tuning
 
-- **Skip ahead** (insiders: the dev server and any page opened with `?debug`;
-  never in the store apps, TestFlight included; see `src/insider.ts`): a panel on the main
+- **Skip ahead** (insiders: the dev server, any page opened with `?debug` and
+  TestFlight installs; never App Store or Google Play installs; see `src/insider.ts`): a panel on the main
   menu starts at any wave from 2 to 150. If there is a save it asks for a second
   tap before replacing it. It grants the income, hero level, perks
   and relics the honest bot had by that wave and spends the coins wave by wave
