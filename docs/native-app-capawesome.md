@@ -27,11 +27,11 @@ feedback the player sends. Saves live in the app's own storage.
 
 ## Version numbers
 
-- **The version people see** (1.2.1) is `version` in `package.json`. Bump it,
+- **The version people see** (1.2.2) is `version` in `package.json`. Bump it,
   commit and push before a release build:
 
   ```sh
-  npm version patch --no-git-tag-version   # 1.2.1 → 1.2.2 (or minor / major)
+  npm version patch --no-git-tag-version   # 1.2.2 → 1.2.3 (or minor / major)
   ```
 
 - **The store build number** is Capawesome's `CI_BUILD_NUMBER`, which goes up
