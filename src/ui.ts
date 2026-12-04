@@ -27,7 +27,7 @@ import { Input } from './input';
 import { Power } from './power';
 import type { Mode } from './mode';
 import { Hooks } from './hooks';
-import { Feedback, FEEDBACK_KINDS, type FeedbackKind } from './feedback';
+import { Feedback, FEEDBACK_KINDS, feedbackEmailOk, type FeedbackKind } from './feedback';
 import { Stats } from './stats';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -208,6 +208,8 @@ const FB_HINT: Record<FeedbackKind | 'none', string> = {
   balance: 'What felt too hard or too easy, and around which wave?',
   other: 'Anything at all.',
 };
+const FB_EMAIL_HINT = "That email doesn't look right. Leave it blank if you don't want a reply.";
+const FB_NOTE_HINT = 'Write a short note first. The choices above only say what it is about.';
 
 function fbStatus(msg: string, cls = ''): void {
   const el = $('fbStatus');
@@ -217,6 +219,7 @@ function fbStatus(msg: string, cls = ''): void {
 
 function refreshFeedbackForm(): void {
   const text = $<HTMLTextAreaElement>('fbText');
+  const email = $<HTMLInputElement>('fbEmail');
   for (const b of $('fbKinds').querySelectorAll<HTMLButtonElement>('button')) {
     const on = b.dataset.kind === fbKind;
     b.classList.toggle('on', on);
@@ -229,9 +232,19 @@ function refreshFeedbackForm(): void {
       b.setAttribute('aria-checked', String(fbRating === i + 1));
     });
   text.placeholder = FB_HINT[fbKind ?? 'none'];
+  $('fbRateBox').hidden = !Feedback.asksRating;
+  $('fbEmailBox').hidden = !Feedback.asksEmail;
+  const emailBad = Feedback.asksEmail && !feedbackEmailOk(email.value);
+  email.setAttribute('aria-invalid', String(emailBad));
+  const note = text.value.trim();
   const send = $<HTMLButtonElement>('fbSend');
-  send.disabled = fbBusy || (!text.value.trim() && !fbRating);
+  // Left enabled when the note or email isn't ready, so a tap can say why.
+  send.disabled = fbBusy;
+  send.title = !note ? 'Write a short note first' : emailBad ? 'Check the email, or leave it blank' : '';
   setText(send, fbBusy ? 'Sending…' : 'Send');
+  const status = $('fbStatus').textContent;
+  if (!emailBad && status === FB_EMAIL_HINT) fbStatus('');
+  else if (note && status === FB_NOTE_HINT) fbStatus('');
 }
 
 function initFeedback(): void {
@@ -270,6 +283,11 @@ function initFeedback(): void {
     $('fbStars').append(b);
   }
   text.addEventListener('input', refreshFeedbackForm);
+  const email = $<HTMLInputElement>('fbEmail');
+  email.addEventListener('input', refreshFeedbackForm);
+  email.addEventListener('blur', () => {
+    if (!feedbackEmailOk(email.value)) fbStatus(FB_EMAIL_HINT, 'bad');
+  });
   text.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -282,18 +300,35 @@ function initFeedback(): void {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const msg = text.value.trim();
-    if ((!msg && !fbRating) || fbBusy) return;
+    const mail = $('fbEmailBox').hidden ? '' : $<HTMLInputElement>('fbEmail').value;
+    if (fbBusy) return;
+    if (!feedbackEmailOk(mail)) {
+      fbStatus(FB_EMAIL_HINT, 'bad');
+      Sfx.play('deny');
+      refreshFeedbackForm();
+      return;
+    }
+    if (!msg) {
+      fbStatus(FB_NOTE_HINT, 'bad');
+      Sfx.play('deny');
+      refreshFeedbackForm();
+      return;
+    }
     Sfx.unlock();
     fbBusy = true;
     fbStatus('');
     refreshFeedbackForm();
-    void Feedback.send(fbKind, fbRating, msg).then((r) => {
+    void Feedback.send(fbKind, fbRating, msg, mail).then((r) => {
       fbBusy = false;
       if (r === 'off') {
         fbStatus("Feedback isn't set up in this version yet.", 'bad');
         Sfx.play('deny');
+      } else if (r === 'invalid') {
+        fbStatus(!msg ? FB_NOTE_HINT : FB_EMAIL_HINT, 'bad');
+        Sfx.play('deny');
       } else {
         text.value = '';
+        $<HTMLInputElement>('fbEmail').value = '';
         fbKind = null;
         fbRating = null;
         setText($('fbBack'), 'Done');
@@ -823,7 +858,6 @@ export const UI = {
     if (screen === 'feedback') return;
     fbFrom = screen;
     fbStatus('');
-    $('fbRateBox').hidden = !Feedback.asksRating;
     setText($('fbBack'), 'Back');
     refreshFeedbackForm();
     UI.showScreen('feedback');

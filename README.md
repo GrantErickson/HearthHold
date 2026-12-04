@@ -96,31 +96,37 @@ Android's back button pauses. Setup, signing, version numbers and publishing:
 
 ## Player feedback
 
-Players can rate the game and send a message from the pause screen, the main
-menu and the end screens (*Send feedback*). It goes to the *HearthHold Feedback*
+Players can send a note from the pause screen, the main menu and the end
+screens (*Send feedback*). The note is required. With it they can leave a star
+rating (1–5), pick a kind (idea, something's wrong, too hard or easy, other)
+and, if they want a reply, an email. It goes to the *HearthHold Feedback*
 Google Form, so the answers collect in its responses (or a linked Sheet) with
-no server to run: the stars answer "How much did you enjoy playing so far", and
-the message "How could we make it better?". After the message comes the kind
-the player picked and a line of context: the version, web or app, which game
-and wave, the difficulty, the hero's and keep's levels, the screen size and the
-browser's user agent. Nothing goes unless the player presses Send; without a
-connection it waits on the device and goes later.
+no server to run. Nothing is sent unless they press Send. A blank note is not
+sent, and an email that doesn't look like one blocks the send. Without a
+connection the note waits on the device and goes later.
 
-The form is set in `FEEDBACK_FORM` in [src/feedback.ts](src/feedback.ts): its
-address (ending in `/formResponse`) and the id of each question. To change the
-form or use another:
+Each answer has its own question on that form:
 
-- It needs a **Paragraph** question for the message. A 1–5 **Linear scale** for
-  how much they enjoy it is optional (the stars show only if it's set), and so
-  are **Short answer** questions for the kind and the context line (left out,
-  they follow the message).
-- Leave sign-in and email collection off: the game posts the form anonymously,
-  and a form that needs sign-in drops it.
-- The ids: from the form's menu, *Get pre-filled link*, answer each question
-  and get the link; each answer shows in it as `entry.<id>=…`.
-- Then send a test from the pause screen and check it arrives: the form doesn't
-  let the game see its reply, so a wrong id fails silently. With
-  `FEEDBACK_FORM` set to `null` the buttons show only in test mode (`?debug`).
+- the stars, "How much did you enjoy playing so far" (`entry.1610907339`, a 1–5 scale; the game sends the digit `1`–`5`)
+- the note, "How could we make it better?" (`entry.474376449`, a paragraph). A line of context follows the note when the form has no question for it: the version, web or app, which game and wave, the difficulty, the hero's and keep's levels, the screen size and the browser's user agent
+- an optional email, "Email for followup" (`entry.415725281`, a short answer), left out when they leave it blank
+
+The kind is not a question on the form yet, so the game writes it on that
+context line, after the words they typed. To give it a column of its own:
+
+- Add a **Short answer** titled `Kind`, and leave it optional. A required question would reject posts from copies of the game that don't send it (the 1.2.2 apps already shipped), and the game can't see that rejection.
+- Keep it a short answer. Multiple choice rejects the whole response when the value isn't one of the options, with the same silent failure.
+- From the form's menu, *Get pre-filled link*, answer Kind with `Idea`, and copy the `entry.<id>` from the link.
+- Set `kind: 'entry.<id>'` on `FEEDBACK_FORM`. The game then sends `Idea`, `Something's wrong`, `Too hard or easy` or `Other` to that question and leaves the kind out of the note.
+
+The form is set in `FEEDBACK_FORM` in [src/feedback-form.ts](src/feedback-form.ts)
+(re-exported from [src/feedback.ts](src/feedback.ts)): its address (ending in
+`/formResponse`) and the id of each question. To point it at another form:
+
+- It needs a **Paragraph** question for the note. A 1–5 **Linear scale** for the rating is optional (the stars show only if it's set), and so are **Short answer** questions for the kind, the context line and the email. Left out, the kind and the context follow the note, and the email box is hidden.
+- Leave sign-in off, and leave the form's own "Collect email addresses" setting off. That setting requires a Google sign-in, and a form that needs sign-in drops the post. The email question above is an ordinary short answer, which an anonymous post can fill.
+- The ids: from the form's menu, *Get pre-filled link*, answer each question and get the link; each answer shows in it as `entry.<id>=…`.
+- Then send a test from the pause screen and check it arrives: the form doesn't let the game see its reply, so a wrong id fails silently. With `FEEDBACK_FORM` set to `null` the buttons show only in test mode (`?debug`).
 
 ## Play stats
 
@@ -196,7 +202,7 @@ and retention on `app_open`.
 | `src/ui.ts`, `src/style.css`, `index.html`       | HUD, ability bar, perk picker and menus                                   |
 | `src/debug.ts`                                   | Debug cheats and the autotest bot (see SPEC §13)                          |
 | `src/native.ts`                                  | App-only glue: status bar, keep awake, pause in background, back button   |
-| `src/feedback.ts`                                | Player feedback to a Google Form: the form, what's sent, the offline outbox |
+| `src/feedback-form.ts`, `src/feedback.ts`        | Player feedback to a Google Form: which answer goes to which question, then the send and the offline outbox |
 | `src/stats.ts`                                   | Anonymous play stats to PostHog: what's tracked, the off switch, the offline outbox |
 | `src/unlocks.ts`                                 | What a device has earned: holding all 100 waves unlocks *Start further on* |
 | `src/insider.ts`                                 | Who sees the test panel (the dev server, `?debug` and TestFlight)         |
