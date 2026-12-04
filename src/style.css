@@ -1010,6 +1010,33 @@ h2 {
   outline: none;
   border-color: var(--gold);
 }
+.fb-email {
+  margin: 10px 0 0;
+}
+#fbEmail {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font: 16px/1.4 system-ui, 'Segoe UI', sans-serif;
+  text-align: left;
+  color: var(--ink);
+  background: #1b2033;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  padding: 8px 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#fbEmail::placeholder {
+  color: rgba(255, 250, 240, 0.45);
+}
+#fbEmail:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+#fbEmail[aria-invalid='true'] {
+  border-color: var(--red);
+}
 .fb-status {
   min-height: 1.4em;
   margin: 8px 0 0;

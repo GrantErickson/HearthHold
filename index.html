@@ -217,13 +217,17 @@
           </div>
           <div class="fb-kinds" id="fbKinds" role="radiogroup" aria-label="What is it about?"></div>
           <textarea id="fbText" maxlength="2000" rows="5" aria-label="Your message" enterkeyhint="enter"></textarea>
+          <div class="fb-email" id="fbEmailBox">
+            <div class="fb-q" id="fbEmailQ">Email for a reply, optional</div>
+            <input id="fbEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" placeholder="Optional" aria-labelledby="fbEmailQ" />
+          </div>
           <p class="fb-status" id="fbStatus" aria-live="polite"></p>
           <div class="stack">
             <button class="btn primary" type="submit" id="fbSend">Send</button>
             <button class="btn" type="button" id="fbBack">Back</button>
           </div>
         </form>
-        <p class="foot">Sent with your rating and message: the game version, which game and wave you're on, and your device and browser type. Nothing else.</p>
+        <p class="foot">Your note is sent with an optional rating, the kind you picked, and an email only if you type one, plus the game version, which game and wave you're on, and your device and browser type.</p>
       </div>
     </section>
 

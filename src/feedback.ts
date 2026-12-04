@@ -1,11 +1,12 @@
 /**
  * Player feedback, sent from the game to a Google Form (its answers land in a Google Sheet):
  * no server of our own and no account for the player. Nothing is sent unless the player presses
- * Send, and then only their rating, their message and a line of context: the version, which game
- * and wave, and the kind of device.
+ * Send, and then only a note they typed, plus an optional rating, the kind they picked, an
+ * optional email, and a line of context: the version, which game and wave, and the kind of device.
  *
- * The form is set up in FEEDBACK_FORM below (README, "Player feedback"): its address and the ids
- * of its questions. A question the form doesn't have folds into the message.
+ * The form is set up in FEEDBACK_FORM (README, "Player feedback"): its address and the ids
+ * of its questions. The kind and the context each have their own question when the form has
+ * one; otherwise they follow the note. They are never sent in place of it.
  */
 import { Capacitor } from '@capacitor/core';
 import { version } from '../package.json';
@@ -13,33 +14,16 @@ import { G } from './state';
 import { MODE } from './mode';
 import { Diff } from './difficulty';
 import { Hooks } from './hooks';
+import {
+  FEEDBACK_FORM,
+  feedbackAnswers,
+  feedbackEmailOk,
+  type FeedbackForm,
+  type FeedbackKind,
+} from './feedback-form';
 
-export interface FeedbackForm {
-  /** The form's address, ending in /formResponse. */
-  action: string;
-  /** The paragraph question for the message ('entry.123…'). */
-  message: string;
-  /** A 1–5 scale for how much they enjoy it. */
-  rating?: string;
-  /** Short answers for the kind and the context line; left out, they go after the message. */
-  kind?: string;
-  details?: string;
-}
-
-/** HearthHold Feedback: "How much did you enjoy playing so far" (1 Hated it … 5 Loved it!) and "How could we make it better?". */
-export const FEEDBACK_FORM: FeedbackForm | null = {
-  action: 'https://docs.google.com/forms/d/e/1FAIpQLSfXVqzyOadkN4gLvV4dMxA6u3v8STVmQJoRNpCvFk_bzLyBEQ/formResponse',
-  message: 'entry.474376449',
-  rating: 'entry.1610907339',
-};
-
-export type FeedbackKind = 'idea' | 'bug' | 'balance' | 'other';
-export const FEEDBACK_KINDS: Record<FeedbackKind, string> = {
-  idea: '💡 Idea',
-  bug: "🐞 Something's wrong",
-  balance: '⚖️ Too hard or easy',
-  other: '💬 Other',
-};
+export { FEEDBACK_FORM, FEEDBACK_KINDS, feedbackEmailOk } from './feedback-form';
+export type { FeedbackForm, FeedbackKind } from './feedback-form';
 
 let form: FeedbackForm | null = FEEDBACK_FORM;
 
@@ -120,23 +104,21 @@ export const Feedback = {
     return !!form?.rating;
   },
 
+  /** Whether the form has a place for an email. */
+  get asksEmail(): boolean {
+    return !!form?.email;
+  },
+
   /**
-   * Send a rating (1–5, or null) and a message (either may be empty, not both): 'sent', 'queued'
-   * (no connection: it goes next time), or 'off' (no form set up).
+   * Send a rating (1–5, or null), a kind, a note and an optional email: 'sent', 'queued'
+   * (no connection: it goes next time), 'invalid' (no note, or an email that doesn't look
+   * like one), or 'off' (no form set up). The note is required.
    */
-  async send(kind: FeedbackKind | null, rating: number | null, message: string): Promise<'sent' | 'queued' | 'off'> {
+  async send(kind: FeedbackKind | null, rating: number | null, message: string, email = ''): Promise<'sent' | 'queued' | 'off' | 'invalid'> {
     if (!form) return 'off';
-    const label = kind ? FEEDBACK_KINDS[kind].replace(/^\S+\s/, '') : '';
-    const a: Answers = {};
-    if (form.rating && rating) a[form.rating] = String(rating);
-    // A question the form doesn't have folds into the one before it.
-    let details = feedbackContext();
-    if (form.kind) a[form.kind] = label;
-    else if (label) details = `${label} | ${details}`;
-    if (form.details) {
-      a[form.message] = message;
-      a[form.details] = details;
-    } else a[form.message] = message ? `${message}\n\n— ${details}` : `— ${details}`;
+    if (!message.trim() || !feedbackEmailOk(email)) return 'invalid';
+    const a = feedbackAnswers(form, { kind, rating, message, email, context: feedbackContext() });
+    if (!a[form.message]) return 'invalid';
     // Anything still waiting goes first.
     await Feedback.flush();
     if (await post(a)) return 'sent';

@@ -13,6 +13,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types scripts/feedback-form.test.ts",
     "app:sync": "npm run build && cap sync",
     "app:ios": "cap open ios",
     "app:android": "cap open android",

@@ -382,16 +382,21 @@ From Act II the walls alone aren't enough:
 - *Send feedback* on the pause screen, the main menu and the end screens opens a
   box: how much they're enjoying it (one to five stars, tap again to clear), a
   kind to pick (idea, something's wrong, too hard or easy, other; the hint in
-  the box changes with it) and a message of up to 2000 characters. Either the
-  stars or a message is enough to send. *Back*, Esc or Android's back button
-  returns to the screen it came from, keeping the draft.
-- It posts to the HearthHold Feedback Google Form (`src/feedback.ts`, see the
-  README): the stars to its 1–5 scale, the message to its paragraph question,
-  followed by the kind and a line of context: version, web or app, game and
-  wave and phase, difficulty, hero and keep levels, the March's seed and state,
-  test mode, screen size, touch, user agent. Offline, it waits in the device's
-  outbox (the last ten) and goes when the connection is back or the game is
-  next opened.
+  the box changes with it), a note of up to 2000 characters, and an optional
+  email if they want a reply. The note is required. The stars, the kind and the
+  email are not. An email that doesn't look like one blocks the send; a blank
+  email is left out. *Back*, Esc or Android's back button returns to the screen
+  it came from, keeping the draft.
+- It posts to the HearthHold Feedback Google Form (`src/feedback-form.ts`, see
+  the README). The stars go to its 1–5 scale as the digit `1`–`5`, the note to
+  its paragraph, and the email to "Email for followup". The kind goes to its
+  own short answer when that question is set; until then it follows the note,
+  on the context line, and is not stored as the note. The context line
+  (version, web or app, game and wave and phase, difficulty, hero and keep
+  levels, the March's seed and state, test mode, screen size, touch, user
+  agent) follows the note too, unless the form has a question for it. Offline,
+  it waits in the device's outbox (the last ten) and goes when the connection
+  is back or the game is next opened.
 - With no form set, the buttons show only in test mode, and sending says so.
 
 ### Play stats

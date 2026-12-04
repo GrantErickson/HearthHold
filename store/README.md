@@ -39,15 +39,17 @@ the web version of the game, so the store apps don't point players at it.
 
 ### App Store Connect
 
-**App Privacy** (Data collection: *Yes*). For every type: not linked to the user's identity,
-not used for tracking.
+**App Privacy** (Data collection: *Yes*). Not used for tracking. Play stats, the random
+install ID and the feedback's context line are not linked to the user's identity. An
+email the player types into Send feedback is contact info for that note.
 
 | Data type | Purpose | What it is |
 | --- | --- | --- |
 | Usage Data → Product Interaction | Analytics | Play stats: waves won and lost, game mode, difficulty |
 | Identifiers → Device ID | Analytics | The random install ID the game makes (not the device's or an advertising ID) |
 | Diagnostics → Other Diagnostic Data | Analytics, App Functionality | App version, platform, screen size; the feedback's context line |
-| User Content → Customer Support | App Functionality | Feedback the player writes and sends |
+| User Content → Customer Support | App Functionality | The feedback note the player writes and sends |
+| Contact Info → Email Address | App Functionality | Optional email on a feedback note, so we can reply |
 
 Tracking: **No** (no IDFA, so no App Tracking Transparency prompt).
 
@@ -93,6 +95,8 @@ contact email `grant@micapeak.net`, website `https://granterickson.github.io/Hea
     for *Analytics*.
   - **App activity → Other user-generated content** (feedback): collected, optional, for
     *Analytics* (improving the app).
+  - **Personal info → Email address**: collected only if they type one with feedback,
+    optional, for *App functionality* (replying).
   - **Device or other IDs** (the random install ID): collected, optional, for *Analytics*.
 - **Advertising ID**: the app doesn't use it.
 - Government, financial, health and news apps: not applicable.
