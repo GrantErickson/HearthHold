@@ -13,6 +13,8 @@ each console asks for, written out below so they match the app and the
 | `android/metadata/en-US/` | Title, short and full description, release notes |
 | `android/metadata/en-US/images/` | Icon 512², feature graphic 1024×500, 6 phone (1080×1920), 6 7" tablet (1200×1920), 6 10" tablet (1600×2560) |
 
+App Store Connect rejects ★ in the description, so the Apple description has plain section headings; Google Play's keeps the stars.
+
 Each file is one console field (the layout is fastlane's: `deliver` for Apple, `supply` for
 Google, if a tool ever uploads them). The screenshots are real play, captured from the game in
 Chrome at each device's size, with a caption above.
