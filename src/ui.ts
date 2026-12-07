@@ -29,6 +29,19 @@ import type { Mode } from './mode';
 import { Hooks } from './hooks';
 import { Feedback, FEEDBACK_KINDS, type FeedbackKind } from './feedback';
 import { Stats } from './stats';
+import type { PetScene } from './companion';
+
+/** What the dragon's screen can do (main.ts wires it to companion.ts). */
+export interface PetActions {
+  /** Buy the meal from the purse; false if it couldn't. */
+  feed(): boolean;
+  /** Test mode: switch the supporter flag. */
+  gold(): void;
+  /** Closed, with the name typed (a hatching) or the old one. */
+  done(name: string): void;
+}
+/** Seconds the dragon's screen holds before it can be closed: long enough to see it hatch or grow. */
+const PET_HOLD = 2.5;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -54,7 +67,7 @@ export interface UIHandlers {
   skip(wave: number): void;
 }
 
-type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest' | 'feedback';
+type ScreenId = 'menu' | 'pause' | 'over' | 'win' | 'fatal' | 'choose' | 'suggest' | 'feedback' | 'pet';
 
 const lastText = new WeakMap<HTMLElement, string>();
 function setText(el: HTMLElement, s: string): void {
@@ -78,6 +91,9 @@ let bannerT = 0;
 let toastT = 0;
 /** Which game's "new" button has been tapped once (tap again to erase its save). */
 let confirmNew: Mode | null = null;
+let petAct: PetActions | null = null;
+let petScene: PetScene | null = null;
+let petReady = 0;
 let choosing = false;
 let screen: ScreenId | null = null;
 const abilityEls = new Map<AbilityId, { btn: HTMLButtonElement; cd: HTMLElement; lock: HTMLElement }>();
@@ -143,6 +159,17 @@ function heroSheet(): void {
   add('Relics', G.relics.map((id) => `${RELICS[id]?.icon ?? ''} ${RELICS[id]?.name ?? id}`));
   const r = G.research;
   add('Research', (Object.keys(r) as (keyof typeof r)[]).filter((k) => r[k] > 0).map((k) => (k === 'glory' ? `🌟 Glory ${r[k]}` : `${k[0].toUpperCase()}${k.slice(1)} ${r[k]}/5`)));
+}
+
+/** The dragon screen's main button: a welcome, a plain Continue, or "Not now" next to the meal. */
+function petOkLabel(): void {
+  const sc = petScene;
+  if (!sc) return;
+  const ok = $('btnPetOk');
+  const hungry = !!sc.feed;
+  ok.classList.toggle('primary', !hungry);
+  const name = $<HTMLInputElement>('petName').value.trim() || sc.name;
+  setText($('petOkText'), sc.kind === 'hatch' ? `Welcome, ${name}!` : hungry ? 'Not now' : 'Continue');
 }
 
 function renderChoices(): void {
@@ -537,7 +564,7 @@ export const UI = {
       'speedBtn', 'pauseBtn', 'muteBtn', 'abilities', 'banner', 'bannerTitle', 'bannerSub', 'toast', 'btnContinue', 'btnPlay', 'btnMarch', 'btnMarchContinue', 'btnHow', 'how', 'btnResume',
       'btnRestart', 'btnMenu', 'soundPop', 'sndMute', 'heroSheet', 'overTitle', 'overStats', 'btnRetry', 'btnNew2', 'winStats', 'btnEndless', 'btnNew3', 'fatalMsg',
       'chooseCrest', 'chooseTitle', 'chooseSub', 'chooseCards', 'btnLater', 'vignette', 'campList',
-      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver', 'btnStats', 'statsRow', 'skipBox',
+      'overEase', 'btnEasier', 'suggestSub', 'suggestIco', 'suggestName', 'suggestBlurb', 'btnHarder', 'btnStay', 'btnSaver', 'btnStats', 'statsRow', 'skipBox', 'btnPetOk', 'btnPetFeed', 'btnPetGold',
     ];
     els = {};
     for (const id of ids) els[id] = $(id);
@@ -609,6 +636,21 @@ export const UI = {
     click('callBtn', () => Waves.callEarly());
     click('lvlPill', () => UI.openChoices());
     click('btnLater', () => UI.closeChoices());
+    click('btnPetOk', () => UI.closePet());
+    click('btnPetFeed', () => {
+      if (!petAct?.feed()) return;
+      $('btnPetFeed').hidden = true;
+      if (petScene) petScene.feed = null;
+      petOkLabel();
+    });
+    click('btnPetGold', () => {
+      petAct?.gold();
+      UI.closePet();
+    });
+    $('petName').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') UI.closePet();
+    });
+    $('petName').addEventListener('input', petOkLabel);
     for (const id of ['lvlPill', 'speedBtn', 'pauseBtn', 'muteBtn', 'callBtn']) els[id].addEventListener('pointerdown', (e) => e.stopPropagation());
 
     buildAbilities();
@@ -776,6 +818,70 @@ export const UI = {
       const blurb = box.querySelector<HTMLElement>('.diff-blurb');
       if (blurb) setText(blurb, d.blurb);
     }
+  },
+
+  /** The dragon hatched or grew (after a boss): a sheet at the bottom with what happened, the meal, and Continue after a beat. Pauses the game. */
+  openPet(sc: PetScene, act: PetActions): void {
+    if (choosing || screen !== null) return;
+    petAct = act;
+    petScene = sc;
+    setText($('petCrest'), sc.crest);
+    setText($('petTitle'), sc.title);
+    setText($('petSub'), sc.sub);
+    const nameRow = $('petNameRow');
+    nameRow.hidden = sc.kind !== 'hatch';
+    $<HTMLInputElement>('petName').value = sc.name;
+    const meter = $('petMeter');
+    meter.hidden = !sc.meter;
+    if (sc.meter) {
+      setText($('petMeterText'), `Fed ${sc.meter.fed} of the last ${sc.meter.of} waves`);
+      setText($('petBowls'), '🍖'.repeat(sc.meter.fed) + '🦴'.repeat(Math.max(0, sc.meter.of - sc.meter.fed)));
+    }
+    const ul = $('petLines');
+    ul.textContent = '';
+    for (const line of sc.lines) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      ul.appendChild(li);
+    }
+    const feed = $<HTMLButtonElement>('btnPetFeed');
+    feed.hidden = !sc.feed;
+    feed.disabled = !sc.canFeed;
+    if (sc.feed) setText(feed, sc.canFeed ? sc.feed : `${sc.feed} (not enough coins)`);
+    const gold = $('btnPetGold');
+    gold.hidden = !G.debug;
+    setText(gold, sc.supporter ? '🌟 Supporter: on (test) · tap to undo' : '🌟 Support the keep (test)');
+    petOkLabel();
+    // Continue waits a moment: the dragon hatches (or grows) first.
+    const ok = $<HTMLButtonElement>('btnPetOk');
+    ok.disabled = true;
+    petReady = performance.now() + PET_HOLD * 1000;
+    const wait = $('petWait');
+    wait.style.transition = 'none';
+    wait.style.width = '0';
+    void wait.offsetWidth;
+    wait.style.transition = `width ${PET_HOLD}s linear`;
+    wait.style.width = '100%';
+    window.setTimeout(() => {
+      if (screen !== 'pet') return;
+      ok.disabled = false;
+      wait.style.transition = 'none';
+      wait.style.width = '0';
+    }, PET_HOLD * 1000);
+    G.paused = true;
+    Input.reset();
+    UI.showScreen('pet');
+  },
+
+  /** Close the dragon's screen (Continue, Enter, Escape or Back), once it may close. */
+  closePet(): void {
+    if (screen !== 'pet' || performance.now() < petReady) return;
+    const name = $<HTMLInputElement>('petName').value;
+    const act = petAct;
+    petAct = null;
+    petScene = null;
+    act?.done(name);
+    handlers?.resume();
   },
 
   /** The player has been cruising: offer the next harder difficulty. Pauses the game while open. */

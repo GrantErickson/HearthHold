@@ -162,6 +162,30 @@ export const CFG = {
   aerie: { count: [2, 3, 4, 5], dmg: [55, 100, 170, 280], interval: 1.6, speed: 12, hp: [1000, 1500, 2100, 2800] },
   /** A friendly dragon that strafes the densest enemies with fire. */
   roost: { dmg: [70, 120, 200], burn: [25, 45, 80], breath: [1.6, 2.0, 2.5], cooldown: [6.5, 5.5, 4.5], width: 2.8, hp: [1800, 2600, 3600] },
+  /**
+   * The pet dragon (companion.ts): hatched from the egg the wave 10 boss leaves, grows a stage every 10 waves,
+   * fights beside the hero when it has been fed. A meal costs `meal` of what the village earned in a recent wave
+   * (never less than `mealMin` + `mealPerWave` × wave), so it pinches about the same all game.
+   */
+  pet: {
+    hatch: 10,
+    meal: 0.06,
+    mealMin: 20,
+    mealPerWave: 4,
+    /** Fireball damage × the wave's enemy HP scale (hpScale), so it keeps up as the waves grow. */
+    dmg: 17,
+    /** By growth stage (1 hatchling … 10 elder): damage, size. */
+    stageMul: [0.55, 0.62, 0.7, 0.77, 0.84, 0.9, 0.96, 1.02, 1.1, 1.2],
+    size: [0.36, 0.43, 0.5, 0.57, 0.64, 0.71, 0.78, 0.85, 0.93, 1.02],
+    burn: 0.25,
+    splash: 1.9,
+    interval: 1.7,
+    range: 10,
+    /** Waves in a row without a meal before it raids the purse, the share it runs off with (more each hungry wave), at most `raidMax`. */
+    raidFrom: 2,
+    raid: 0.1,
+    raidMax: 0.25,
+  },
   spikes: { dmg: [8, 15, 25, 40], interval: 0.6, radius: 2.2 },
   tar: { slow: [0.35, 0.45, 0.55], burn: [0, 0, 15], radius: 2.3 },
   ability: {

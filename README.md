@@ -200,6 +200,8 @@ and retention on `app_open`.
 | `src/stats.ts`                                   | Anonymous play stats to PostHog: what's tracked, the off switch, the offline outbox |
 | `src/unlocks.ts`                                 | What a device has earned: holding all 100 waves unlocks *Start further on* |
 | `src/insider.ts`                                 | Who sees the test panel (the dev server, `?debug` and TestFlight)         |
+| `src/companion.ts`                               | The pet dragon: hatching, meals at its bowl, sulking and raids, growing up, the sheet's moments (SPEC §10) |
+| `src/support.ts`                                 | *Support the keep*, the one purchase (not offered yet): a bowl that never empties |
 | `store/`                                         | App Store and Google Play listings (text, screenshots) and the console answers (store/README.md) |
 | `public/privacy.html`, `public/support.html`     | The privacy policy and support pages the store listings link to           |
 | `ios/`, `android/`, `capacitor.config.json`       | The native app projects (Capacitor 8)                                     |
@@ -215,7 +217,9 @@ and retention on `app_open`.
   stolen, wards raised and hero deaths. Add `&passive` to keep the bot's hero
   parked behind the wall instead of answering threats, `&diff=1`…`5` to play a
   difficulty, `&rich=2` to double the bot's income, or `&tune=hp:1.2,coins:0.8`
-  to try other numbers for that difficulty. Add `&walls=outer` (or open
+  to try other numbers for that difficulty. `&pet=skip` never feeds the pet
+  dragon, `&pet=gold` plays as a supporter and `&pet=none` plays without it
+  (the default feeds it every wave); the `pet` column follows it. Add `&walls=outer` (or open
   `/?walls=outer`) for a second line of walls out on the field, `&walls=ring`
   for a pen of walls running both ways, or `&paths=field` to have enemies find
   their way by flow fields. Add `&march` to play the March North instead

@@ -529,6 +529,17 @@ export function setTempOffer(id: string, st: Omit<Stage, 'req'>): void {
   }
 }
 
+/** Change a pad's (first) offer in place: price, name, description. Its sign redraws. */
+export function retuneOffer(id: string, patch: Partial<Pick<Stage, 'name' | 'icon' | 'cost' | 'desc'>>): void {
+  const s = byId.get(id);
+  if (!s) return;
+  s.stages[0] = { ...s.stages[0], ...patch };
+  if (s.view) {
+    s.view.faceKey = '';
+    s.view.labelKey = '';
+  }
+}
+
 export const MERCHANT_CART = { x: -5.4, z: 9.3 };
 
 /** Areas the world generator must keep clear of trees and rocks. */

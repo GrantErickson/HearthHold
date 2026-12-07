@@ -340,6 +340,42 @@ From Act II the walls alone aren't enough:
 - The **travelling merchant** visits every few waves.
 - **Gold Rush**: +50% sell value for that build phase.
 
+### The pet dragon (Classic)
+
+The game's one purchase rides on it (*Support the keep*, `src/support.ts`); it
+must never be pay to win. `src/companion.ts`, numbers in `CFG.pet`.
+
+- The wave 10 boss leaves an egg. A moment after that wave, before the relic is
+  chosen, the game pauses on a sheet at the bottom of the screen with the egg
+  hatching above it: the player names the dragon (Ember by default; the name is
+  never sent anywhere) and the first meal is free. Each later boss (every 10
+  waves) shows it growing a stage, ten in all, from Hatchling to Elder Dragon,
+  with how it was fed since the last one (a row of meals and missed meals).
+  *Continue* waits 2.5 s, so the moment is seen.
+- It eats once a wave. Between waves a pad by the keep (**Feed Ember**, 🍖)
+  sells the next meal: 6% of the village's average income over the last three
+  waves, at least 20 + 4 × the wave, so it pinches about the same all game
+  (about 70 coins at wave 11, 2,000–3,000 in the last waves). The growth sheet has a *Feed*
+  button too when it's hungry. Fed, it flies beside the hero through the next
+  wave and throws fireballs (splash and burn) at the enemy nearest the hero, or
+  else the one nearest the keep; its damage follows the enemies' HP curve
+  (`dmg` × `hpScale` × its stage), so it keeps pace without carrying the fight.
+- Hungry, it sulks curled up by its empty bowl, sleeps through the fighting and
+  grumbles when the hero walks past. After two hungry waves in a row it raids
+  the purse at the start of the build phase: 10% of the coins (2.5 points more
+  each hungry wave after, at most 25%), dropped in a heap by the trees inside
+  the walls for the hero to fetch (the end of the next wave sweeps them up).
+  It's never hurt and never leaves.
+- How well it was fed shapes what it grows into: **noble** (fed 80% of the
+  time; full strength), **hearty** (50%; 88%) or **scrappy** (less; 72%, and
+  smaller). A supporter's is **golden**: its bowl never empties (no meals to
+  buy, no sulking, no raids), it wears a crown from stage 5, sparkles, and does
+  a loop when the hero stands beside it. It fights exactly as hard as a noble
+  one: paying saves the meals' coins and the walks to the bowl, nothing else.
+- The purchase isn't offered yet (`Support.offered` is false until the store
+  purchase is set up). In test mode the sheet has a switch that pretends it was
+  bought, kept on the device.
+
 ## 11. Look and feel
 
 - Daytime build phases; waves are fought at dusk with torches, lamps and lit
@@ -400,8 +436,10 @@ From Act II the walls alone aren't enough:
   see the README) over its plain HTTP batch API, no SDK: `app_open` and
   `app_hide` (minutes played, waves this session), `game_start` (new, continue,
   skip), `first_wave`, `wave_end` (cleared or lost: wave, seconds, hero and keep
-  level, lowest keep health, defenses lost, hero falls, game speed, and the
-  March's front and people), `victory`, `difficulty_change`, `march_capture`,
+  level, lowest keep health, defenses lost, hero falls, game speed, the
+  March's front and people, and the pet dragon: `pet_stage`, `pet_form`,
+  `pet_fed` (fed for that wave), `pet_hungry_streak`, `supporter`; never its
+  name), `victory`, `difficulty_change`, `march_capture`,
   `march_fall_back`. Every event carries the version, platform, channel (web,
   store or TestFlight), game, difficulty, touch, the screen rounded to 50 px,
   the language and a random install ID made by the game. No person profiles,
@@ -495,6 +533,21 @@ coin. The game-over and victory stats name it. Numbers live in `DIFFS` in
   can besiege a strong, repaired wall forever (the generous bot stalled once at
   wave 32): a wall needs defenders within reach. The autotest report also
   counts the flow fields built (`nav`).
+- `&pet=feed|skip|gold|none` sets how the bot treats the pet dragon (§10):
+  feeds it every wave (the default), never feeds it, plays as a supporter, or
+  plays without it. The report's `pet` column has its stage, form, meals,
+  coins spent on them, raids, the next meal's price and `fire`: the damage it
+  threw as a share of all the enemy health that came at the village since it
+  hatched.
+- Pet dragon balance at the time of writing (honest bot, Veteran, 11–23 runs
+  each): without the dragon it won 8 of 23 (average wave 94.6); fed every wave
+  it won 9 of 14 (97.1), its meals taking 5.7% of the income and its fire 3.6%
+  of the damage (about 10% around wave 20, less as the village grows); as a
+  supporter, the same as fed; never fed, it won 3 of 12 (91.8). At 70% of its
+  damage, feeding it only paid for its meals (2 of 11, 94.5). The world is
+  laid out from a fixed seed, so anything that reserves ground before it's
+  generated (a pad, `reservedRects`) changes the whole map and with it the
+  balance: the dragon's pad is added after the world is made.
 - `&diff=N` plays difficulty N (also outside the bot), `&rich=X` multiplies the
   bot's income (a stand-in for a player who runs the economy better) and
   `&tune=hp:1.2,coins:0.8` overrides that level's numbers for the run. The

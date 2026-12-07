@@ -21,6 +21,7 @@ import type { Enemy } from './units';
 import { Diff, waveLog } from './difficulty';
 import { Hooks } from './hooks';
 import { MODE } from './mode';
+import { petJump, petNote, petPolicy } from './companion';
 
 /**
  * Developer tools.
@@ -190,6 +191,7 @@ export function jumpTo(target: number, base: JumpBase = jumpBase): void {
     if (base !== 'coins') spendNow();
   }
   if (to >= CFG.totalWaves) G.endless = true;
+  petJump(to);
 
   emit('statsChanged');
   St.repairAll();
@@ -223,6 +225,8 @@ const botBuys = (s: Slot): boolean => tearWalls || !s.id.startsWith('tear');
 /** How eager the bot is to buy a slot (lower = sooner). */
 function weight(s: Slot): number {
   if (s.destroyed) return 0.2;
+  // The dragon's meal comes first (?pet=feed): a fed dragon fights next wave.
+  if (s.id === 'bowl') return 0.05;
   // The March's pads carry their land (and hold) in front: r3tower1, r2wcamp.
   const id = s.id.replace(/^r\d+[we]?/, '');
   // The March's battering ram, the lord's banner and a village to free come first; a catapult when there's money.
@@ -345,6 +349,7 @@ function snapshotRow(w: number, waveSecs: number, bought: string[]): Record<stri
     easy: G.easyStreak,
     camps: camps.filter((c) => c.alive).map((c) => c.kind[0]).join('') || undefined,
     march: Hooks.botNote?.(),
+    pet: petNote(),
     razed: G.stats.camps || undefined,
     keep: `${Math.round(St.S.keep.hp)}/${St.S.keep.maxHp}`,
     keepLv: G.keepLevel,
@@ -574,6 +579,7 @@ export function runAutotest(step: StepFn): void {
   const report = {
     game: MODE,
     mode: (honest ? 'honest' : 'generous') + (passive ? ' passive' : ''),
+    pet: MODE === 'classic' ? petPolicy : undefined,
     difficulty: `${Diff.level} ${Diff.def.name}`,
     result: G.phase,
     wavesCleared: G.wavesCleared,

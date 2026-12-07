@@ -2271,6 +2271,56 @@ export function allyDragonModel(): UnitModel {
   return flyer('allydragon', { body: 0x2f9a5a, wing: 0xe8b830, belly: 0xf2dc8a, eyes: 0x7fffd4, size: 1.45, dragon: true }, true);
 }
 
+/** How the pet dragon (companion.ts) turned out: well fed, fed now and then, hungry most of the time, or a supporter's. */
+export type PetForm = 'noble' | 'hearty' | 'scrappy' | 'golden';
+const PET_LOOK: Record<PetForm, Omit<FlyerSpec, 'size'>> = {
+  noble: { body: 0x2a6fd6, wing: 0xe8b830, belly: 0xf2dc8a, eyes: 0x9ff6ff, dragon: true },
+  hearty: { body: 0xd2541e, wing: 0xf29a2e, belly: 0xf6c76a, eyes: 0xffe24a, dragon: true },
+  scrappy: { body: 0x7a6e62, wing: 0x5c524a, belly: 0xa89c8a, eyes: 0xffb84a, dragon: true },
+  golden: { body: 0xf2c230, wing: 0xfff1b0, belly: 0xfff6d8, eyes: 0xff6a2a, dragon: true },
+};
+
+/** The pet dragon at size 1 (scale the group to grow it). */
+export function petDragonModel(form: PetForm): UnitModel {
+  return flyer('pet-' + form, { ...PET_LOOK[form], size: 1 }, true);
+}
+
+/** A little gold crown that sits between a size-1 dragon's horns. */
+export const petCrownGeo = () =>
+  cached('petcrown', () => [
+    cyl(0.17, 0.15, 0.1, 10, 0xf2c230, [0, 0, 0]),
+    ...[0, 1, 2, 3, 4].map((i) => {
+      const a = (i / 5) * PI * 2;
+      return cone(0.045, 0.14, 4, 0xf2c230, [Math.cos(a) * 0.15, 0.11, Math.sin(a) * 0.15]);
+    }),
+    glow(ball(0.035, 0xff4a6a, [0, 0.05, 0.16]), 0.8),
+  ]);
+
+/** The dragon's bowl by the keep, and a heap of food in it. */
+export const bowlGeo = () =>
+  cached('petbowl', () => [
+    cyl(0.62, 0.46, 0.3, 14, 0x8a5a32, [0, 0.15, 0]),
+    cyl(0.54, 0.54, 0.04, 14, 0x3a2a1e, [0, 0.29, 0]),
+    tor(0.6, 0.05, 0x6a4426, [0, 0.3, 0], [PI / 2, 0, 0]),
+  ]);
+export const bowlFoodGeo = () =>
+  cached('petfood', () => [
+    sph(0.22, 8, 6, 0xb8572e, [0.12, 0.32, 0.05], ZERO, [1.2, 0.7, 1]),
+    sph(0.2, 8, 6, 0xc86a3a, [-0.16, 0.33, -0.08], ZERO, [1.1, 0.7, 1]),
+    cyl(0.05, 0.04, 0.42, 6, 0xf2ead8, [0, 0.42, 0.12], [0, 0, 1.1]),
+    sph(0.07, 6, 5, 0xf2ead8, [0.2, 0.5, 0.12]),
+    sph(0.07, 6, 5, 0xf2ead8, [-0.2, 0.34, 0.12]),
+  ]);
+
+/** The egg the Chieftain was carrying. */
+export const eggGeo = () =>
+  cached('petegg', () => [
+    sph(0.5, 12, 10, 0xd84a2a, [0, 0.62, 0], ZERO, [0.8, 1.1, 0.8]),
+    sph(0.12, 6, 5, 0xf29a2e, [0.22, 0.8, 0.26]),
+    sph(0.09, 6, 5, 0xf29a2e, [-0.25, 0.5, 0.22]),
+    sph(0.1, 6, 5, 0xf29a2e, [0.05, 0.95, -0.3]),
+  ]);
+
 export function spikesGeo(lv: number): THREE.BufferGeometry {
   return cached('spikes' + lv, () => {
     const metal = lv >= 4 ? 0xe0b030 : lv >= 3 ? 0xc9d1d9 : 0xa8a8a8;

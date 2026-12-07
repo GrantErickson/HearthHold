@@ -40,6 +40,8 @@ import { Hooks } from './hooks';
 import { Feedback } from './feedback';
 import { L } from './layout';
 import { MODE, setNextMode, type Mode } from './mode';
+import { petSlots, initPet, updatePet, sceneWaiting, takeScene, sceneStart, sceneTick, sceneEnd, feedFromPurse, renamePet, setSupporterTest, Pet } from './companion';
+import { Support } from './support';
 // The March North plugs itself in through hooks.ts when it's the mode being played.
 import { March } from './march/march';
 
@@ -58,6 +60,9 @@ let closeUp = 1;
 let autoPickT = -1;
 /** Seconds (of unpaused play) until the "too easy?" offer opens; -1 = none pending. */
 let suggestT = -1;
+/** Seconds (of unpaused play) until the dragon's hatching or growth is shown, after a boss; and which it is. */
+let petT = -1;
+let petKind: 'hatch' | 'grow' = 'grow';
 let shakeTime = 0;
 /** Seconds the game has been paused (the picture is still). */
 let stillT = 0;
@@ -76,6 +81,7 @@ function step(dt: number): void {
   Units.update(dt);
   updateCamps(dt);
   updateAllies(dt);
+  updatePet(dt);
   Proj.update(dt);
   updatePads(dt);
   Waves.update(dt);
@@ -154,6 +160,16 @@ function frame(now: number): void {
   if (autoPickT > 0 && !G.paused) {
     autoPickT -= rdt;
     if (autoPickT <= 0 && G.phase === 'build' && pendingChoices() > 0) UI.openChoices();
+  }
+  // The dragon hatches (or grows) a moment after a boss falls, before the relic is chosen.
+  if (petT > 0 && !G.paused) {
+    petT -= rdt;
+    if (petT <= 0) openPetScene();
+  }
+  if (UI.screen === 'pet') {
+    sceneTick(rdt, petKind);
+    updateFX(rdt);
+    redraw = true;
   }
   // After the wave-clear banner (and any perk pick, which pauses), offer a harder siege if it's been a cakewalk.
   if (suggestT > 0 && !G.paused) {
@@ -239,6 +255,27 @@ function resize(): void {
 
 const inGame = () => G.phase === 'build' || G.phase === 'wave';
 
+/** Show the dragon's hatching or growth, once nothing else is on screen. */
+function openPetScene(): void {
+  if (!sceneWaiting() || G.phase !== 'build') return;
+  if (UI.choosing || UI.screen !== null || G.paused) {
+    petT = 0.5;
+    return;
+  }
+  const sc = takeScene();
+  if (!sc) return;
+  petKind = sc.kind;
+  sceneStart(sc.kind);
+  UI.openPet(sc, {
+    feed: () => feedFromPurse(),
+    gold: () => setSupporterTest(!Support.owned),
+    done: (name) => {
+      if (sc.kind === 'hatch') renamePet(name);
+      sceneEnd();
+    },
+  });
+}
+
 function pause(): void {
   if (!inGame() || G.paused) return;
   G.paused = true;
@@ -303,7 +340,7 @@ function enableDebug(): void {
   debugOn = true;
   initDebugKeys();
   window.addEventListener('error', (e) => UI.toast(`Error: ${e.message}`));
-  (window as unknown as { HH: unknown }).HH = { G, hero, St, Units, enemies, soldiers, Sally, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback, Stats };
+  (window as unknown as { HH: unknown }).HH = { Pet, Support, petScene: (k: 'hatch' | 'grow') => { Pet.testScene(k); petT = 0.1; }, G, hero, St, Units, enemies, soldiers, Sally, Waves, engine, alliesInfo, Proj, Sfx, Music, renderScore, Danger, tunnels, camps, Camp, cast, fx: { boom, erupt, shatter, warnCircle }, Diff, UI, Save, March, Hooks, reservedRects, scene, slots, L, CFG, Feedback, Stats };
 }
 
 /**
@@ -422,12 +459,16 @@ function boot(): void {
   initSlots();
   Env.init(touch);
   World.init(reservedRects(), touch);
+  // After the world is laid out: the map is generated from a fixed seed, and ground kept clear for the bowl would
+  // shift every tree, rock and ore vein after it (a different map from the one the waves are balanced on).
+  petSlots();
   St.initBase();
   makeStaticPad(St.market.drop.x, St.market.drop.z, 'sell', 'Market', 'Drop wood, stone, gold & crystal here');
   makeStaticPad(St.market.coin.x, St.market.coin.z, 'coins', 'Coins', 'Stand here to collect');
   Hooks.init?.();
   heroInit();
   initHappenings();
+  initPet();
   refreshPads(true);
   if (!G.autotest) warmUp(renderer);
 
@@ -484,6 +525,7 @@ function boot(): void {
       }
       if (!inGame()) return false;
       if (UI.choosing) UI.closeChoices();
+      else if (UI.screen === 'pet') UI.closePet();
       else if (UI.screen === 'suggest') UI.answerSuggest(false);
       else if (!G.paused) pause();
       else if (UI.screen === 'pause') resume();
@@ -500,6 +542,10 @@ function boot(): void {
     }
     if (UI.screen === 'suggest') {
       if (e.code === 'Escape') UI.answerSuggest(false);
+      return;
+    }
+    if (UI.screen === 'pet') {
+      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') UI.closePet();
       return;
     }
     if (UI.screen === 'feedback') {
@@ -560,6 +606,7 @@ function boot(): void {
     }, 1500);
   });
   on('waveClear', () => {
+    if (sceneWaiting()) petT = 1.8;
     resetAbilities();
     if (pendingChoices() > 0) autoPickT = 3;
     if (offerHarder()) suggestT = 4;

@@ -7,6 +7,7 @@ import { campsSave, campsRestore } from './camps';
 import type { CampKind } from './config';
 import { MODE, type Mode } from './mode';
 import { Hooks } from './hooks';
+import { petSave, petRestore, type PetSave } from './companion';
 
 /** Each mode keeps its own checkpoint. */
 const KEYS: Record<Mode, string> = { classic: 'hearthold-save-v2', march: 'hearthold-march-v2' };
@@ -39,6 +40,8 @@ export interface SaveData {
   easy?: number;
   /** The game mode's own part (the March North's fortress and front). */
   mode?: unknown;
+  /** The pet dragon, once hatched (companion.ts). */
+  pet?: PetSave;
 }
 
 export const Save = {
@@ -68,6 +71,7 @@ export const Save = {
       retries: G.retries,
       easy: G.easyStreak,
       mode: Hooks.save?.(),
+      pet: petSave(),
     };
   },
 
@@ -153,6 +157,7 @@ export const Save = {
     G.retries = d.retries || 0;
     G.easyStreak = d.easy || 0;
     campsRestore(d.camps);
+    petRestore(d.pet, G.stats.earned);
     emit('statsChanged');
     St.repairAll();
     Units.fillSoldiers();

@@ -173,6 +173,23 @@
       </div>
     </section>
 
+    <section class="screen sheet" id="pet" hidden>
+      <div class="panel pet-panel">
+        <div class="pet-head">
+          <span class="crest" aria-hidden="true" id="petCrest">🐉</span>
+          <span class="pet-titles"><h2 id="petTitle">The Chieftain had an egg!</h2><span class="tag" id="petSub"></span></span>
+        </div>
+        <label class="pet-name" id="petNameRow" hidden>Name your dragon <input id="petName" maxlength="14" autocomplete="off" spellcheck="false" /></label>
+        <div class="pet-meter" id="petMeter" hidden><span id="petMeterText"></span><span class="pet-bowls" id="petBowls"></span></div>
+        <ul class="pet-lines" id="petLines"></ul>
+        <div class="stack">
+          <button class="btn gold" id="btnPetFeed" hidden>Feed</button>
+          <button class="btn primary pet-ok" id="btnPetOk"><span class="pet-wait" id="petWait"></span><span id="petOkText">Continue</span></button>
+          <button class="btn pet-gold" id="btnPetGold" hidden>🌟 Support the keep (test)</button>
+        </div>
+      </div>
+    </section>
+
     <section class="screen" id="over" hidden>
       <div class="panel">
         <div class="crest" aria-hidden="true">🔥</div>

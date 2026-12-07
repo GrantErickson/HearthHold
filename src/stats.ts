@@ -17,6 +17,7 @@ import { G } from './state';
 import { MODE } from './mode';
 import { Diff, waveLog } from './difficulty';
 import { Hooks } from './hooks';
+import { petStats } from './companion';
 import { on } from './events';
 import { S } from './structures';
 
@@ -245,6 +246,7 @@ on('waveClear', (info) => {
     hero_falls: waveLog.downs,
     speed: G.speed,
     ...Hooks.progress?.(),
+    ...petStats(),
   });
 });
 
@@ -260,6 +262,7 @@ on('keepDestroyed', () => {
     hero_falls: waveLog.downs,
     speed: G.speed,
     ...Hooks.progress?.(),
+    ...petStats(),
   });
   void flush();
 });
